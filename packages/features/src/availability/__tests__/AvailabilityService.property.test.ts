@@ -7,6 +7,433 @@ import type { PrismaClient } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 
 /**
+ * **Feature: avabooking-architecture, Property 10: Staff Availability Calculation**
+ * **Validates: Requirements 4.3**
+ *
+ * For any availability query for a staff member, the returned time slots SHALL be
+ * within the staff's working hours for that day and SHALL not overlap with any
+ * existing confirmed bookings.
+ */
+describe('Staff Availability Calculation Property', () => {
+  // Helper to check if two time ranges overlap
+  const timeRangesOverlap = (
+    start1: Date,
+    end1: Date,
+    start2: Date,
+    end2: Date
+  ): boolean => {
+    return start1 < end2 && start2 < end1;
+  };
+
+  // Arbitrary for valid day schedule without breaks
+  const validDayScheduleArb = fc.tuple(
+    fc.integer({ min: 8, max: 12 }), // Start hour (8am-12pm)
+    fc.integer({ min: 16, max: 20 }) // End hour (4pm-8pm)
+  ).map(([startHour, endHour]): DaySchedule => ({
+    start: `${startHour.toString().padStart(2, '0')}:00`,
+    end: `${endHour.toString().padStart(2, '0')}:00`,
+  }));
+
+  // Arbitrary for a date within the next 30 days
+  const futureDateArb = fc.date({
+    min: new Date(),
+    max: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+  }).map((date) => {
+    // Normalize to start of day
+    const normalized = new Date(date);
+    normalized.setHours(0, 0, 0, 0);
+    return normalized;
+  });
+
+  // Arbitrary for service duration (15, 30, 45, 60, 90, 120 minutes)
+  const serviceDurationArb = fc.constantFrom(15, 30, 45, 60, 90, 120);
+
+  it('should return slots within staff working hours and not overlapping with bookings', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // tenantId
+        fc.uuid(), // serviceId
+        fc.uuid(), // staffId
+        futureDateArb, // date
+        serviceDurationArb, // service duration
+        validDayScheduleArb, // working hours for the day
+        fc.array(
+          fc.record({
+            startHour: fc.integer({ min: 9, max: 16 }),
+            startMinute: fc.constantFrom(0, 15, 30, 45),
+            durationMinutes: fc.constantFrom(30, 60),
+          }),
+          { minLength: 0, maxLength: 5 }
+        ), // existing bookings
+        async (
+          tenantId,
+          serviceId,
+          staffId,
+          date,
+          serviceDuration,
+          daySchedule,
+          bookingSpecs
+        ) => {
+          // Create confirmed bookings from specs
+          const existingBookings = bookingSpecs.map((spec) => {
+            const startTime = new Date(date);
+            startTime.setHours(spec.startHour, spec.startMinute, 0, 0);
+            const endTime = new Date(startTime);
+            endTime.setMinutes(endTime.getMinutes() + spec.durationMinutes);
+            return {
+              id: fc.sample(fc.uuid(), 1)[0],
+              tenantId,
+              clientId: fc.sample(fc.uuid(), 1)[0],
+              staffId,
+              serviceId,
+              startTime,
+              endTime,
+              status: 'confirmed' as const,
+              price: new Decimal(100),
+              depositPaid: false,
+              depositAmount: new Decimal(0),
+              notes: null,
+              internalNotes: null,
+              source: 'web',
+              calendarEventId: null,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            };
+          });
+
+          // Create working hours for the staff
+          const dayOfWeek = date.getDay();
+          const workingHours: WorkingHours = {
+            [dayOfWeek]: daySchedule,
+          };
+
+          // Parse working hours to minutes
+          const workStartMinutes =
+            parseInt(daySchedule.start.split(':')[0]) * 60 +
+            parseInt(daySchedule.start.split(':')[1]);
+          const workEndMinutes =
+            parseInt(daySchedule.end.split(':')[0]) * 60 +
+            parseInt(daySchedule.end.split(':')[1]);
+
+          // Mock Prisma client
+          const mockPrisma = {
+            service: {
+              findFirst: async () => ({
+                id: serviceId,
+                durationMinutes: serviceDuration,
+              }),
+            },
+            tenant: {
+              findUnique: async () => ({
+                id: tenantId,
+                settings: {},
+              }),
+            },
+            staff: {
+              findFirst: async () => ({
+                id: staffId,
+                workingHours,
+              }),
+              findMany: async () => [
+                {
+                  id: staffId,
+                  workingHours,
+                },
+              ],
+            },
+            booking: {
+              findMany: async () => existingBookings,
+            },
+          } as unknown as PrismaClient;
+
+          // Create service
+          const availabilityService = new AvailabilityService({
+            prisma: mockPrisma,
+          });
+
+          // Query availability
+          const query: AvailabilityQuery = {
+            tenantId,
+            serviceId,
+            date,
+            staffId,
+          };
+
+          const availableSlots = await availabilityService.getAvailableSlots(query);
+
+          // Property Part 1: All slots must be within working hours
+          for (const slot of availableSlots) {
+            const slotStartMinutes = slot.start.getHours() * 60 + slot.start.getMinutes();
+            const slotEndMinutes = slot.end.getHours() * 60 + slot.end.getMinutes();
+
+            expect(slotStartMinutes).toBeGreaterThanOrEqual(workStartMinutes);
+            expect(slotEndMinutes).toBeLessThanOrEqual(workEndMinutes);
+          }
+
+          // Property Part 2: No slot should overlap with any confirmed booking
+          for (const slot of availableSlots) {
+            for (const booking of existingBookings) {
+              const overlaps = timeRangesOverlap(
+                slot.start,
+                slot.end,
+                booking.startTime,
+                booking.endTime
+              );
+              expect(overlaps).toBe(false);
+            }
+          }
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should return empty array when staff has no working hours for the day', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // tenantId
+        fc.uuid(), // serviceId
+        fc.uuid(), // staffId
+        futureDateArb, // date
+        serviceDurationArb, // service duration
+        async (tenantId, serviceId, staffId, date, serviceDuration) => {
+          const dayOfWeek = date.getDay();
+          
+          // Staff doesn't work on this day
+          const workingHours: WorkingHours = {
+            [dayOfWeek]: null,
+          };
+
+          // Mock Prisma client
+          const mockPrisma = {
+            service: {
+              findFirst: async () => ({
+                id: serviceId,
+                durationMinutes: serviceDuration,
+              }),
+            },
+            tenant: {
+              findUnique: async () => ({
+                id: tenantId,
+                settings: {},
+              }),
+            },
+            staff: {
+              findFirst: async () => ({
+                id: staffId,
+                workingHours,
+              }),
+              findMany: async () => [
+                {
+                  id: staffId,
+                  workingHours,
+                },
+              ],
+            },
+            booking: {
+              findMany: async () => [],
+            },
+          } as unknown as PrismaClient;
+
+          // Create service
+          const availabilityService = new AvailabilityService({
+            prisma: mockPrisma,
+          });
+
+          // Query availability
+          const query: AvailabilityQuery = {
+            tenantId,
+            serviceId,
+            date,
+            staffId,
+          };
+
+          const availableSlots = await availabilityService.getAvailableSlots(query);
+
+          // Property: Should return no slots when staff doesn't work that day
+          expect(availableSlots.length).toBe(0);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should respect breaks in working hours', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // tenantId
+        fc.uuid(), // serviceId
+        fc.uuid(), // staffId
+        futureDateArb, // date
+        serviceDurationArb, // service duration
+        async (tenantId, serviceId, staffId, date, serviceDuration) => {
+          const dayOfWeek = date.getDay();
+          
+          // Staff works 9am-5pm with lunch break 12pm-1pm
+          const daySchedule: DaySchedule = {
+            start: '09:00',
+            end: '17:00',
+            breaks: [
+              { start: '12:00', end: '13:00' },
+            ],
+          };
+
+          const workingHours: WorkingHours = {
+            [dayOfWeek]: daySchedule,
+          };
+
+          // Mock Prisma client
+          const mockPrisma = {
+            service: {
+              findFirst: async () => ({
+                id: serviceId,
+                durationMinutes: serviceDuration,
+              }),
+            },
+            tenant: {
+              findUnique: async () => ({
+                id: tenantId,
+                settings: {},
+              }),
+            },
+            staff: {
+              findFirst: async () => ({
+                id: staffId,
+                workingHours,
+              }),
+              findMany: async () => [
+                {
+                  id: staffId,
+                  workingHours,
+                },
+              ],
+            },
+            booking: {
+              findMany: async () => [],
+            },
+          } as unknown as PrismaClient;
+
+          // Create service
+          const availabilityService = new AvailabilityService({
+            prisma: mockPrisma,
+          });
+
+          // Query availability
+          const query: AvailabilityQuery = {
+            tenantId,
+            serviceId,
+            date,
+            staffId,
+          };
+
+          const availableSlots = await availabilityService.getAvailableSlots(query);
+
+          // Property: No slot should overlap with the break period
+          const breakStart = new Date(date);
+          breakStart.setHours(12, 0, 0, 0);
+          const breakEnd = new Date(date);
+          breakEnd.setHours(13, 0, 0, 0);
+
+          for (const slot of availableSlots) {
+            const overlapsBreak = timeRangesOverlap(
+              slot.start,
+              slot.end,
+              breakStart,
+              breakEnd
+            );
+            expect(overlapsBreak).toBe(false);
+          }
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should return all available slots when staff has no bookings', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // tenantId
+        fc.uuid(), // serviceId
+        fc.uuid(), // staffId
+        futureDateArb, // date
+        serviceDurationArb, // service duration
+        validDayScheduleArb, // working hours for the day
+        async (tenantId, serviceId, staffId, date, serviceDuration, daySchedule) => {
+          const dayOfWeek = date.getDay();
+          const workingHours: WorkingHours = {
+            [dayOfWeek]: daySchedule,
+          };
+
+          // Mock Prisma client with no bookings
+          const mockPrisma = {
+            service: {
+              findFirst: async () => ({
+                id: serviceId,
+                durationMinutes: serviceDuration,
+              }),
+            },
+            tenant: {
+              findUnique: async () => ({
+                id: tenantId,
+                settings: {},
+              }),
+            },
+            staff: {
+              findFirst: async () => ({
+                id: staffId,
+                workingHours,
+              }),
+              findMany: async () => [
+                {
+                  id: staffId,
+                  workingHours,
+                },
+              ],
+            },
+            booking: {
+              findMany: async () => [], // No bookings
+            },
+          } as unknown as PrismaClient;
+
+          // Create service
+          const availabilityService = new AvailabilityService({
+            prisma: mockPrisma,
+          });
+
+          // Query availability
+          const query: AvailabilityQuery = {
+            tenantId,
+            serviceId,
+            date,
+            staffId,
+          };
+
+          const availableSlots = await availabilityService.getAvailableSlots(query);
+
+          // Property: Should return slots when no bookings exist
+          // (assuming working hours are long enough for at least one slot)
+          const workingMinutes =
+            parseInt(daySchedule.end.split(':')[0]) * 60 +
+            parseInt(daySchedule.end.split(':')[1]) -
+            (parseInt(daySchedule.start.split(':')[0]) * 60 +
+              parseInt(daySchedule.start.split(':')[1]));
+
+          if (workingMinutes >= serviceDuration) {
+            expect(availableSlots.length).toBeGreaterThan(0);
+            
+            // All slots should have the correct staffId
+            for (const slot of availableSlots) {
+              expect(slot.staffId).toBe(staffId);
+            }
+          }
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+});
+
+/**
  * **Feature: avabooking-architecture, Property 15: Availability Excludes Booked Slots**
  * **Validates: Requirements 8.2**
  *

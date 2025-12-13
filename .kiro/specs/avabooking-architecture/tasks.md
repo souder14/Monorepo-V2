@@ -351,9 +351,16 @@
 
 
 
+
     - **Property 14: Deactivated Tenant Booking Prevention**
     - **Validates: Requirements 5.4**
-  - [ ]* 11.8 Write property test for staff availability calculation
+  - [x] 11.8 Write property test for staff availability calculation
+
+
+
+
+
+
     - **Property 10: Staff Availability Calculation**
     - **Validates: Requirements 4.3**
 
