@@ -1,0 +1,40 @@
+
+> ava-nextjs@0.1.0 dev
+> next dev -p 3000
+
+  ▲ Next.js 14.2.33
+  - Local:        http://localhost:3000
+  - Environments: .env
+
+ ✓ Starting...
+ ✓ Ready in 3.7s
+ ○ Compiling /middleware ...
+ ✓ Compiled /middleware in 16.7s (828 modules)
+ GET /_next/static/webpack/49b822a51edd61b6.webpack.hot-update.json 404 in 17380ms
+ ○ Compiling / ...
+ ✓ Compiled / in 1536ms (777 modules)
+ GET / 200 in 1589ms
+ GET / 200 in 1361ms
+ GET /_next/static/webpack/49b822a51edd61b6.webpack.hot-update.json 404 in 306ms
+ GET / 200 in 32ms
+ GET / 200 in 46ms
+ ○ Compiling /signup ...
+ ✓ Compiled /signup in 1633ms (783 modules)
+ ○ Compiling /[tenant]/onboarding ...
+ ✓ Compiled /[tenant]/onboarding in 6.2s (975 modules)
+ ✓ Compiled in 3.3s (989 modules)
+ ✓ Compiled in 1546ms (427 modules)
+ ○ Compiling /[tenant]/dashboard ...
+ ✓ Compiled /[tenant]/dashboard in 14.2s (1967 modules)
+ ○ Compiling /auth/no-tenant ...
+ ✓ Compiled /auth/no-tenant in 9.4s (1967 modules)
+ ○ Compiling /booking/[slug] ...
+ ✓ Compiled /booking/[slug] in 5.2s (2007 modules)
+ GET /booking/codex-qa-20251212 200 in 8290ms
+ ○ Compiling /_not-found ...
+ ✓ Compiled /_not-found in 7.9s (2016 modules)
+ GET / 404 in 8747ms
+ GET / 404 in 133ms
+ GET / 404 in 119ms
+Terminate batch job (Y/N)? 
+[?25h

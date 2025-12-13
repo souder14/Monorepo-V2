@@ -1,0 +1,168 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: 255 255 255;
+  --foreground: 10 10 11;
+  --card: 255 255 255;
+  --card-foreground: 10 10 11;
+  --border: 228 228 231;
+  --muted: 244 244 245;
+  --muted-foreground: 113 113 122;
+}
+
+.dark {
+  --background: 10 10 11;
+  --foreground: 255 255 255;
+  --card: 18 18 20;
+  --card-foreground: 255 255 255;
+  --border: 39 39 42;
+  --muted: 39 39 42;
+  --muted-foreground: 161 161 170;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* Custom Noise Texture */
+.bg-noise {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3E%3C/svg%3E");
+}
+
+/* Grid Pattern */
+.bg-grid {
+  background-size: 40px 40px;
+  background-image: linear-gradient(to right, rgb(var(--border) / 0.5) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(var(--border) / 0.5) 1px, transparent 1px);
+}
+
+/* Dot Pattern */
+.bg-dots {
+  background-size: 20px 20px;
+  background-image: radial-gradient(rgb(var(--foreground) / 0.15) 1px, transparent 1px);
+}
+
+/* Hide scrollbar for clean look */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Animation delay utilities */
+.animation-delay-100 {
+  animation-delay: 100ms;
+}
+
+.animation-delay-200 {
+  animation-delay: 200ms;
+}
+
+.animation-delay-300 {
+  animation-delay: 300ms;
+}
+
+.animation-delay-400 {
+  animation-delay: 400ms;
+}
+
+.animation-delay-500 {
+  animation-delay: 500ms;
+}
+
+.animation-delay-1000 {
+  animation-delay: 1s;
+}
+
+.animation-delay-2000 {
+  animation-delay: 2s;
+}
+
+.animation-delay-4000 {
+  animation-delay: 4s;
+}
+
+/* Scroll-triggered animation base states */
+.scroll-animate {
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 0.6s ease-out, transform 0.6s ease-out;
+}
+
+.scroll-animate.in-view {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.scroll-animate-left {
+  opacity: 0;
+  transform: translateX(-50px);
+  transition: opacity 0.6s ease-out, transform 0.6s ease-out;
+}
+
+.scroll-animate-left.in-view {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.scroll-animate-right {
+  opacity: 0;
+  transform: translateX(50px);
+  transition: opacity 0.6s ease-out, transform 0.6s ease-out;
+}
+
+.scroll-animate-right.in-view {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.scroll-animate-scale {
+  opacity: 0;
+  transform: scale(0.9);
+  transition: opacity 0.6s ease-out, transform 0.6s ease-out;
+}
+
+.scroll-animate-scale.in-view {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Staggered animation delays for children */
+.stagger-100>*:nth-child(1) {
+  transition-delay: 100ms;
+}
+
+.stagger-100>*:nth-child(2) {
+  transition-delay: 200ms;
+}
+
+.stagger-100>*:nth-child(3) {
+  transition-delay: 300ms;
+}
+
+.stagger-100>*:nth-child(4) {
+  transition-delay: 400ms;
+}
+
+.stagger-100>*:nth-child(5) {
+  transition-delay: 500ms;
+}
+
+.stagger-100>*:nth-child(6) {
+  transition-delay: 600ms;
+}
+
+/* Smooth reveal for text effects */
+.reveal-text {
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 0.8s cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+.reveal-text.in-view {
+  clip-path: inset(0 0 0 0);
+}

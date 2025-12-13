@@ -1,0 +1,80 @@
+{
+  "name": "@avabooking/features",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    },
+    "./shared": {
+      "types": "./dist/shared/index.d.ts",
+      "import": "./dist/shared/index.mjs",
+      "require": "./dist/shared/index.js"
+    },
+    "./shared/errors": {
+      "types": "./dist/shared/errors.d.ts",
+      "import": "./dist/shared/errors.mjs",
+      "require": "./dist/shared/errors.js"
+    },
+    "./shared/types": {
+      "types": "./dist/shared/types.d.ts",
+      "import": "./dist/shared/types.mjs",
+      "require": "./dist/shared/types.js"
+    },
+    "./tenants": {
+      "types": "./dist/tenants/index.d.ts",
+      "import": "./dist/tenants/index.mjs",
+      "require": "./dist/tenants/index.js"
+    },
+    "./services": {
+      "types": "./dist/services/index.d.ts",
+      "import": "./dist/services/index.mjs",
+      "require": "./dist/services/index.js"
+    },
+    "./staff": {
+      "types": "./dist/staff/index.d.ts",
+      "import": "./dist/staff/index.mjs",
+      "require": "./dist/staff/index.js"
+    },
+    "./users": {
+      "types": "./dist/users/index.d.ts",
+      "import": "./dist/users/index.mjs",
+      "require": "./dist/users/index.js"
+    },
+    "./availability": {
+      "types": "./dist/availability/index.d.ts",
+      "import": "./dist/availability/index.mjs",
+      "require": "./dist/availability/index.js"
+    },
+    "./bookings": {
+      "types": "./dist/bookings/index.d.ts",
+      "import": "./dist/bookings/index.mjs",
+      "require": "./dist/bookings/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "type-check": "tsc --noEmit",
+    "clean": "rimraf dist",
+    "test": "vitest run"
+  },
+  "dependencies": {},
+  "peerDependencies": {
+    "@prisma/client": "^5.0.0"
+  },
+  "devDependencies": {
+    "@prisma/client": "^5.22.0",
+    "@types/node": "^20.0.0",
+    "fast-check": "^3.22.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.8.2",
+    "vitest": "^2.1.0",
+    "rimraf": "^6.0.1"
+  }
+}
