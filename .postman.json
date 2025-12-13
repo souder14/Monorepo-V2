@@ -1,0 +1,180 @@
+{
+  "collectionId": "avabooking-api-v1",
+  "collectionName": "AVABooking API v1",
+  "baseUrl": "http://localhost:3000",
+  "requests": [
+    {
+      "name": "Get Availability",
+      "method": "GET",
+      "endpoint": "/api/v1/availability",
+      "description": "Get available time slots for a service on a specific date",
+      "queryParams": {
+        "tenantId": "{{tenantId}}",
+        "serviceId": "{{serviceId}}",
+        "date": "2025-12-15",
+        "staffId": "{{staffId}}"
+      },
+      "headers": {},
+      "body": null
+    },
+    {
+      "name": "Create Booking",
+      "method": "POST",
+      "endpoint": "/api/v1/bookings",
+      "description": "Create a new booking",
+      "queryParams": {},
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "tenantId": "{{tenantId}}",
+        "clientId": "{{clientId}}",
+        "serviceId": "{{serviceId}}",
+        "startTime": "2025-12-15T10:00:00Z",
+        "staffId": "{{staffId}}",
+        "notes": "Test booking"
+      }
+    },
+    {
+      "name": "List Bookings",
+      "method": "GET",
+      "endpoint": "/api/v1/bookings",
+      "description": "List bookings with optional filters",
+      "queryParams": {
+        "tenantId": "{{tenantId}}",
+        "clientId": "{{clientId}}",
+        "staffId": "{{staffId}}",
+        "status": "confirmed",
+        "startDate": "2025-12-01",
+        "endDate": "2025-12-31"
+      },
+      "headers": {},
+      "body": null
+    },
+    {
+      "name": "Get Booking by ID",
+      "method": "GET",
+      "endpoint": "/api/v1/bookings/{{bookingId}}",
+      "description": "Get a booking by ID",
+      "queryParams": {},
+      "headers": {},
+      "body": null
+    },
+    {
+      "name": "Create Service",
+      "method": "POST",
+      "endpoint": "/api/v1/services",
+      "description": "Create a new service",
+      "queryParams": {},
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "tenantId": "{{tenantId}}",
+        "name": "Haircut",
+        "durationMinutes": 60,
+        "price": 50,
+        "description": "Professional haircut service",
+        "category": "Hair",
+        "color": "#FF5733",
+        "requiresDeposit": false
+      }
+    },
+    {
+      "name": "List Services",
+      "method": "GET",
+      "endpoint": "/api/v1/services",
+      "description": "List services with optional filters",
+      "queryParams": {
+        "tenantId": "{{tenantId}}",
+        "category": "Hair",
+        "active": "true"
+      },
+      "headers": {},
+      "body": null
+    },
+    {
+      "name": "Get Service by ID",
+      "method": "GET",
+      "endpoint": "/api/v1/services/{{serviceId}}",
+      "description": "Get a service by ID",
+      "queryParams": {},
+      "headers": {},
+      "body": null
+    },
+    {
+      "name": "Update Service",
+      "method": "PATCH",
+      "endpoint": "/api/v1/services/{{serviceId}}",
+      "description": "Update a service",
+      "queryParams": {},
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "name": "Premium Haircut",
+        "price": 75,
+        "isActive": true
+      }
+    },
+    {
+      "name": "Delete Service",
+      "method": "DELETE",
+      "endpoint": "/api/v1/services/{{serviceId}}",
+      "description": "Delete a service",
+      "queryParams": {},
+      "headers": {},
+      "body": null
+    },
+    {
+      "name": "Test Tenant Extraction - With Port",
+      "method": "GET",
+      "endpoint": "/api/v1/availability",
+      "description": "Test tenant extraction from subdomain with port (tenant.localhost:3000)",
+      "queryParams": {
+        "serviceId": "test-service-id",
+        "date": "2025-12-15"
+      },
+      "headers": {
+        "Host": "tenant.localhost:3000"
+      },
+      "body": null
+    },
+    {
+      "name": "Test Tenant Extraction - Without Port",
+      "method": "GET",
+      "endpoint": "/api/v1/availability",
+      "description": "Test tenant extraction from subdomain without port",
+      "queryParams": {
+        "serviceId": "test-service-id",
+        "date": "2025-12-15"
+      },
+      "headers": {
+        "Host": "tenant.localhost"
+      },
+      "body": null
+    },
+    {
+      "name": "Test Tenant Extraction - Query Param Fallback",
+      "method": "GET",
+      "endpoint": "/api/v1/availability",
+      "description": "Test tenant extraction from query parameter when subdomain is localhost",
+      "queryParams": {
+        "tenantId": "test-tenant-id",
+        "serviceId": "test-service-id",
+        "date": "2025-12-15"
+      },
+      "headers": {
+        "Host": "localhost:3000"
+      },
+      "body": null
+    }
+  ],
+  "variables": {
+    "tenantId": "00000000-0000-0000-0000-000000000001",
+    "clientId": "00000000-0000-0000-0000-000000000002",
+    "serviceId": "00000000-0000-0000-0000-000000000003",
+    "staffId": "00000000-0000-0000-0000-000000000004",
+    "bookingId": "00000000-0000-0000-0000-000000000005"
+  }
+}

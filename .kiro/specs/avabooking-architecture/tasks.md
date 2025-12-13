@@ -372,55 +372,90 @@
 
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 13. Set up tRPC package
-  - [ ] 13.1 Create packages/trpc directory and package.json
+- [x] 13. Set up tRPC package
+
+
+
+
+
+  - [x] 13.1 Create packages/trpc directory and package.json
+
+
     - Initialize package with @/trpc name
     - Add @trpc/server, @trpc/client, @trpc/react-query, zod dependencies
     - _Requirements: 6.1_
-  - [ ] 13.2 Create tRPC base setup
+  - [x] 13.2 Create tRPC base setup
+
+
     - Create trpc.ts with router and procedure definitions
     - Create context.ts with user/tenant resolution
     - Create error mapper for service errors to TRPCError
     - _Requirements: 6.2, 6.3, 6.4_
-  - [ ] 13.3 Create booking router
+  - [x] 13.3 Create booking router
+
+
     - Define Zod schemas for booking inputs
     - Implement create, list, getById, updateStatus procedures
     - Wire to BookingService
     - _Requirements: 6.1, 6.2_
-  - [ ] 13.4 Create service router
+  - [x] 13.4 Create service router
+
+
     - Define Zod schemas for service inputs
     - Implement create, list, getById, update procedures
     - Wire to ServiceService
     - _Requirements: 6.1, 6.2_
-  - [ ] 13.5 Create availability router
+  - [x] 13.5 Create availability router
+
+
     - Define Zod schemas for availability queries
     - Implement getSlots procedure
     - Wire to AvailabilityService
     - _Requirements: 6.1, 6.2_
-  - [ ] 13.6 Create root router and React hooks
+  - [x] 13.6 Create root router and React hooks
+
+
     - Combine all routers into appRouter
     - Export React Query hooks for frontend
     - _Requirements: 6.1_
 
-- [ ] 14. Set up REST API routes
-  - [ ] 14.1 Create API route structure in apps/web
+- [x] 14. Set up REST API routes
+
+
+
+
+
+  - [x] 14.1 Create API route structure in apps/web
+
+
     - Create pages/api/v1 directory structure
     - Set up shared middleware for auth and tenant resolution
     - _Requirements: 7.1, 7.3_
-  - [ ] 14.2 Create bookings API routes
+  - [x] 14.2 Create bookings API routes
+
+
     - Implement POST /api/v1/bookings (create)
     - Implement GET /api/v1/bookings (list)
     - Implement GET /api/v1/bookings/[id] (get by id)
     - Implement PATCH /api/v1/bookings/[id]/status (update status)
     - _Requirements: 7.1, 7.2_
-  - [ ] 14.3 Create services API routes
+  - [x] 14.3 Create services API routes
+
+
     - Implement CRUD endpoints for services
     - _Requirements: 7.1, 7.2_
-  - [ ] 14.4 Create availability API routes
+
+  - [x] 14.4 Create availability API routes
+
     - Implement GET /api/v1/availability
     - _Requirements: 7.1, 7.2_
 
-- [ ] 15. Checkpoint - Ensure all tests pass
+- [x] 15. Checkpoint - Ensure all tests pass
+
+
+
+
+
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 16. Wire packages to Next.js app
