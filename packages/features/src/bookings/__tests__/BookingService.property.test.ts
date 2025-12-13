@@ -1525,3 +1525,327 @@ describe('Booking Event Emission Property', () => {
     );
   });
 });
+
+/**
+ * **Feature: avabooking-architecture, Property 14: Deactivated Tenant Booking Prevention**
+ * **Validates: Requirements 5.4**
+ *
+ * For any booking creation attempt for a deactivated tenant, the Booking_Service
+ * SHALL reject the creation while existing bookings remain queryable.
+ */
+describe('Deactivated Tenant Booking Prevention Property', () => {
+  // Helper to create a mock booking
+  const createMockBooking = (overrides: Partial<Booking>): Booking => ({
+    id: 'test-booking-id',
+    tenantId: 'test-tenant-id',
+    clientId: 'test-client-id',
+    staffId: null,
+    serviceId: 'test-service-id',
+    startTime: new Date(),
+    endTime: new Date(Date.now() + 60 * 60 * 1000),
+    status: 'pending',
+    price: new Decimal(100),
+    depositPaid: false,
+    depositAmount: new Decimal(0),
+    notes: null,
+    internalNotes: null,
+    source: 'web',
+    calendarEventId: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...overrides,
+  });
+
+  // Factory to create a mock repository with existing bookings
+  const createMockRepository = (existingBookings: Booking[] = []): IBookingRepository => ({
+    findById: async (id: string) => existingBookings.find((b) => b.id === id) ?? null,
+    findByTenant: async (tenantId: string) => existingBookings.filter((b) => b.tenantId === tenantId),
+    findByFilter: async (filter: BookingFilter) => {
+      return existingBookings.filter((b) => {
+        if (b.tenantId !== filter.tenantId) return false;
+        if (filter.clientId && b.clientId !== filter.clientId) return false;
+        if (filter.staffId && b.staffId !== filter.staffId) return false;
+        if (filter.status && b.status !== filter.status) return false;
+        return true;
+      });
+    },
+    findByDateRange: async (tenantId: string, start: Date, end: Date) => {
+      return existingBookings.filter(
+        (b) => b.tenantId === tenantId && b.startTime >= start && b.startTime <= end
+      );
+    },
+    create: async (data: CreateBookingInput & { endTime: Date; price: Decimal }): Promise<Booking> => ({
+      id: 'new-booking-id',
+      tenantId: data.tenantId,
+      clientId: data.clientId,
+      staffId: data.staffId ?? null,
+      serviceId: data.serviceId,
+      startTime: data.startTime,
+      endTime: data.endTime,
+      status: 'pending',
+      price: data.price,
+      depositPaid: false,
+      depositAmount: new Decimal(0),
+      notes: data.notes ?? null,
+      internalNotes: null,
+      source: 'web',
+      calendarEventId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }),
+    updateStatus: async (id: string, status: BookingStatus): Promise<Booking> => {
+      const booking = existingBookings.find((b) => b.id === id);
+      if (!booking) throw new Error('Booking not found');
+      return { ...booking, status };
+    },
+    update: async (id: string, data: UpdateBookingInput): Promise<Booking> => {
+      const booking = existingBookings.find((b) => b.id === id);
+      if (!booking) throw new Error('Booking not found');
+      return { ...booking, ...data };
+    },
+    delete: async () => {},
+  });
+
+  // Create mock PrismaClient with configurable tenant active state
+  const createMockPrisma = (tenantActive: boolean, tenantId: string): PrismaClient => {
+    return {
+      tenant: {
+        findUnique: async () => ({ isActive: tenantActive }),
+      },
+      service: {
+        findUnique: async () => ({
+          id: 'test-service-id',
+          tenantId,
+          isActive: true,
+          durationMinutes: 60,
+          price: new Decimal(100),
+        }),
+      },
+      booking: {
+        count: async () => 0, // No overlapping bookings
+      },
+    } as unknown as PrismaClient;
+  };
+
+  it('should reject booking creation when tenant is deactivated', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // tenantId
+        fc.uuid(), // clientId
+        fc.uuid(), // serviceId
+        fc.option(fc.uuid(), { nil: undefined }), // optional staffId
+        fc.date({ min: new Date(), max: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }), // startTime
+        fc.option(fc.string({ maxLength: 500 }), { nil: undefined }), // optional notes
+        async (tenantId, clientId, serviceId, staffId, startTime, notes) => {
+          // Arrange: Tenant is deactivated
+          const mockPrisma = createMockPrisma(false, tenantId);
+
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository([]),
+            prisma: mockPrisma,
+          });
+
+          // Act & Assert: Should throw TenantInactiveError
+          let threwError = false;
+          let errorName = '';
+          let errorCode = '';
+          try {
+            await bookingService.createBooking({
+              tenantId,
+              clientId,
+              serviceId,
+              staffId,
+              startTime,
+              notes,
+            });
+          } catch (error: any) {
+            threwError = true;
+            errorName = error.name;
+            errorCode = error.code;
+          }
+
+          expect(threwError).toBe(true);
+          expect(errorName).toBe('TenantInactiveError');
+          expect(errorCode).toBe('TENANT_INACTIVE');
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should allow booking creation when tenant is active', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // tenantId
+        fc.uuid(), // clientId
+        fc.uuid(), // serviceId
+        fc.option(fc.uuid(), { nil: undefined }), // optional staffId
+        fc.date({ min: new Date(), max: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }), // startTime
+        async (tenantId, clientId, serviceId, staffId, startTime) => {
+          // Arrange: Tenant is active
+          const mockPrisma = createMockPrisma(true, tenantId);
+
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository([]),
+            prisma: mockPrisma,
+          });
+
+          // Act: Create booking
+          const result = await bookingService.createBooking({
+            tenantId,
+            clientId,
+            serviceId,
+            staffId,
+            startTime,
+          });
+
+          // Assert: Should succeed
+          expect(result).toBeDefined();
+          expect(result.tenantId).toBe(tenantId);
+          expect(result.clientId).toBe(clientId);
+          expect(result.serviceId).toBe(serviceId);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should allow querying existing bookings even when tenant is deactivated', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // tenantId
+        fc.array(fc.uuid(), { minLength: 1, maxLength: 10 }), // booking IDs
+        fc.constantFrom<BookingStatus>('pending', 'confirmed', 'cancelled', 'completed', 'no_show'), // status
+        async (tenantId, bookingIds, status) => {
+          // Arrange: Create existing bookings for a deactivated tenant
+          const existingBookings = bookingIds.map((id, index) =>
+            createMockBooking({
+              id,
+              tenantId,
+              status,
+              startTime: new Date(Date.now() + index * 60 * 60 * 1000),
+            })
+          );
+
+          // Tenant is deactivated
+          const mockPrisma = createMockPrisma(false, tenantId);
+
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository(existingBookings),
+            prisma: mockPrisma,
+          });
+
+          // Act: Query bookings (should work even with deactivated tenant)
+          const result = await bookingService.getBookings({
+            tenantId,
+            status,
+          });
+
+          // Assert: Should return existing bookings
+          expect(result).toBeDefined();
+          expect(result.length).toBe(existingBookings.length);
+          expect(result.every((b) => b.tenantId === tenantId)).toBe(true);
+          expect(result.every((b) => b.status === status)).toBe(true);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should allow retrieving individual bookings by ID even when tenant is deactivated', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // tenantId
+        fc.uuid(), // bookingId
+        fc.uuid(), // clientId
+        fc.uuid(), // serviceId
+        fc.constantFrom<BookingStatus>('pending', 'confirmed', 'cancelled', 'completed', 'no_show'), // status
+        async (tenantId, bookingId, clientId, serviceId, status) => {
+          // Arrange: Create an existing booking for a deactivated tenant
+          const existingBooking = createMockBooking({
+            id: bookingId,
+            tenantId,
+            clientId,
+            serviceId,
+            status,
+          });
+
+          // Tenant is deactivated
+          const mockPrisma = createMockPrisma(false, tenantId);
+
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository([existingBooking]),
+            prisma: mockPrisma,
+          });
+
+          // Act: Get booking by ID (should work even with deactivated tenant)
+          const result = await bookingService.getBookingById(bookingId);
+
+          // Assert: Should return the booking
+          expect(result).toBeDefined();
+          expect(result.id).toBe(bookingId);
+          expect(result.tenantId).toBe(tenantId);
+          expect(result.status).toBe(status);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should reject booking creation for deactivated tenant regardless of service validity', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // tenantId
+        fc.uuid(), // clientId
+        fc.uuid(), // serviceId
+        fc.boolean(), // serviceActive (doesn't matter, tenant check comes first)
+        fc.date({ min: new Date(), max: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }), // startTime
+        async (tenantId, clientId, serviceId, serviceActive, startTime) => {
+          // Arrange: Tenant is deactivated, service state varies
+          const mockPrisma = {
+            tenant: {
+              findUnique: async () => ({ isActive: false }), // Tenant deactivated
+            },
+            service: {
+              findUnique: async () => ({
+                id: serviceId,
+                tenantId,
+                isActive: serviceActive, // Service may be active or inactive
+                durationMinutes: 60,
+                price: new Decimal(100),
+              }),
+            },
+            booking: {
+              count: async () => 0,
+            },
+          } as unknown as PrismaClient;
+
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository([]),
+            prisma: mockPrisma,
+          });
+
+          // Act & Assert: Should throw TenantInactiveError regardless of service state
+          let threwError = false;
+          let errorName = '';
+          try {
+            await bookingService.createBooking({
+              tenantId,
+              clientId,
+              serviceId,
+              startTime,
+            });
+          } catch (error: any) {
+            threwError = true;
+            errorName = error.name;
+          }
+
+          // Tenant check should happen before service validation
+          expect(threwError).toBe(true);
+          expect(errorName).toBe('TenantInactiveError');
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+});

@@ -345,7 +345,11 @@
 
     - **Property 6: Booking Event Emission**
     - **Validates: Requirements 2.6**
-  - [ ] 11.7 Write property test for deactivated tenant booking prevention
+  - [x] 11.7 Write property test for deactivated tenant booking prevention
+
+
+
+
 
     - **Property 14: Deactivated Tenant Booking Prevention**
     - **Validates: Requirements 5.4**
