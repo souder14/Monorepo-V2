@@ -364,12 +364,17 @@
     - **Property 10: Staff Availability Calculation**
     - **Validates: Requirements 4.3**
 
-- [ ] 12. Checkpoint - Ensure all tests pass
+- [x] 12. Checkpoint - Ensure all tests pass
+
+
+
+
+
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 13. Set up tRPC package
   - [ ] 13.1 Create packages/trpc directory and package.json
-    - Initialize package with @avabooking/trpc name
+    - Initialize package with @/trpc name
     - Add @trpc/server, @trpc/client, @trpc/react-query, zod dependencies
     - _Requirements: 6.1_
   - [ ] 13.2 Create tRPC base setup
