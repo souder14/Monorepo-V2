@@ -517,6 +517,319 @@ describe('Booking Slot Availability Validation Property', () => {
 
 
 /**
+ * **Feature: avabooking-architecture, Property 5: Booking Status Transition Validity**
+ * **Validates: Requirements 2.4**
+ *
+ * For any booking status update attempt, the transition SHALL succeed only if
+ * the new status is in the valid transitions set for the current status
+ * (pending→[confirmed,cancelled], confirmed→[completed,cancelled,no_show],
+ * cancelled→[], completed→[], no_show→[]).
+ */
+describe('Booking Status Transition Validity Property', () => {
+  // Valid status transitions map (from types.ts)
+  const VALID_STATUS_TRANSITIONS: Record<BookingStatus, BookingStatus[]> = {
+    pending: ['confirmed', 'cancelled'],
+    confirmed: ['completed', 'cancelled', 'no_show'],
+    cancelled: [],
+    completed: [],
+    no_show: [],
+  };
+
+  // All possible booking statuses
+  const ALL_STATUSES: BookingStatus[] = ['pending', 'confirmed', 'cancelled', 'completed', 'no_show'];
+
+  // Helper to create a mock booking with a specific status
+  const createMockBooking = (overrides: Partial<Booking>): Booking => ({
+    id: 'test-booking-id',
+    tenantId: 'test-tenant-id',
+    clientId: 'test-client-id',
+    staffId: null,
+    serviceId: 'test-service-id',
+    startTime: new Date(),
+    endTime: new Date(Date.now() + 60 * 60 * 1000),
+    status: 'pending',
+    price: new Decimal(100),
+    depositPaid: false,
+    depositAmount: new Decimal(0),
+    notes: null,
+    internalNotes: null,
+    source: 'web',
+    calendarEventId: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...overrides,
+  });
+
+  // Factory to create a mock repository with a booking in a specific status
+  const createMockRepository = (booking: Booking): IBookingRepository => ({
+    findById: async (id: string) => (id === booking.id ? booking : null),
+    findByTenant: async () => [booking],
+    findByFilter: async () => [booking],
+    findByDateRange: async () => [booking],
+    create: async (data: CreateBookingInput & { endTime: Date; price: Decimal }): Promise<Booking> => ({
+      ...booking,
+      ...data,
+      staffId: data.staffId ?? null,
+      notes: data.notes ?? null,
+    }),
+    updateStatus: async (id: string, status: BookingStatus): Promise<Booking> => {
+      if (id !== booking.id) throw new Error('Booking not found');
+      return { ...booking, status };
+    },
+    update: async (id: string, data: UpdateBookingInput): Promise<Booking> => {
+      if (id !== booking.id) throw new Error('Booking not found');
+      return { ...booking, ...data };
+    },
+    delete: async () => {},
+  });
+
+  // Create minimal mock PrismaClient (not used for status transitions)
+  const createMockPrisma = (): PrismaClient => {
+    return {
+      tenant: { findUnique: async () => ({ isActive: true }) },
+      service: { findUnique: async () => null },
+      booking: { count: async () => 0 },
+    } as unknown as PrismaClient;
+  };
+
+  // Arbitrary for booking status
+  const bookingStatusArb = fc.constantFrom<BookingStatus>(...ALL_STATUSES);
+
+  it('should allow valid status transitions and reject invalid ones', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // bookingId
+        bookingStatusArb, // currentStatus
+        bookingStatusArb, // newStatus
+        async (bookingId, currentStatus, newStatus) => {
+          // Arrange: Create a booking with the current status
+          const booking = createMockBooking({
+            id: bookingId,
+            status: currentStatus,
+          });
+
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository(booking),
+            prisma: createMockPrisma(),
+          });
+
+          // Determine if this transition should be valid
+          const validTransitions = VALID_STATUS_TRANSITIONS[currentStatus];
+          const shouldSucceed = validTransitions.includes(newStatus);
+
+          // Act: Try to perform the status transition
+          let succeeded = false;
+          let errorCode = '';
+
+          try {
+            // Use the appropriate method based on the target status
+            switch (newStatus) {
+              case 'confirmed':
+                await bookingService.confirmBooking(bookingId);
+                break;
+              case 'cancelled':
+                await bookingService.cancelBooking(bookingId);
+                break;
+              case 'completed':
+                await bookingService.completeBooking(bookingId);
+                break;
+              case 'no_show':
+                await bookingService.markNoShow(bookingId);
+                break;
+              case 'pending':
+                // There's no method to transition TO pending, so this should always fail
+                // We'll simulate by checking canTransition
+                if (!bookingService.canTransition(currentStatus, newStatus)) {
+                  throw { code: 'BOOKING_INVALID_STATUS_TRANSITION' };
+                }
+                break;
+            }
+            succeeded = true;
+          } catch (error: any) {
+            errorCode = error.code || '';
+          }
+
+          // Assert: Transition should succeed iff it's valid
+          if (shouldSucceed) {
+            expect(succeeded).toBe(true);
+          } else {
+            expect(succeeded).toBe(false);
+            expect(errorCode).toBe('BOOKING_INVALID_STATUS_TRANSITION');
+          }
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('canTransition should return true only for valid transitions', () => {
+    fc.assert(
+      fc.property(
+        bookingStatusArb, // currentStatus
+        bookingStatusArb, // newStatus
+        (currentStatus, newStatus) => {
+          // Arrange
+          const booking = createMockBooking({ status: currentStatus });
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository(booking),
+            prisma: createMockPrisma(),
+          });
+
+          // Act
+          const canTransition = bookingService.canTransition(currentStatus, newStatus);
+
+          // Assert: canTransition should match the expected valid transitions
+          const validTransitions = VALID_STATUS_TRANSITIONS[currentStatus];
+          const expected = validTransitions.includes(newStatus);
+
+          return canTransition === expected;
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('terminal statuses should have no valid outgoing transitions', () => {
+    const terminalStatuses: BookingStatus[] = ['cancelled', 'completed', 'no_show'];
+
+    fc.assert(
+      fc.property(
+        fc.constantFrom<BookingStatus>(...terminalStatuses), // terminalStatus
+        bookingStatusArb, // anyTargetStatus
+        (terminalStatus, anyTargetStatus) => {
+          // Arrange
+          const booking = createMockBooking({ status: terminalStatus });
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository(booking),
+            prisma: createMockPrisma(),
+          });
+
+          // Act
+          const canTransition = bookingService.canTransition(terminalStatus, anyTargetStatus);
+
+          // Assert: Terminal statuses should never allow transitions
+          return canTransition === false;
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('pending status should only transition to confirmed or cancelled', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // bookingId
+        bookingStatusArb, // targetStatus
+        async (bookingId, targetStatus) => {
+          // Arrange: Create a pending booking
+          const booking = createMockBooking({
+            id: bookingId,
+            status: 'pending',
+          });
+
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository(booking),
+            prisma: createMockPrisma(),
+          });
+
+          // Determine expected outcome
+          const validFromPending = ['confirmed', 'cancelled'];
+          const shouldSucceed = validFromPending.includes(targetStatus);
+
+          // Act
+          let succeeded = false;
+          try {
+            switch (targetStatus) {
+              case 'confirmed':
+                await bookingService.confirmBooking(bookingId);
+                break;
+              case 'cancelled':
+                await bookingService.cancelBooking(bookingId);
+                break;
+              case 'completed':
+                await bookingService.completeBooking(bookingId);
+                break;
+              case 'no_show':
+                await bookingService.markNoShow(bookingId);
+                break;
+              case 'pending':
+                // No method to transition to pending
+                if (!bookingService.canTransition('pending', 'pending')) {
+                  throw { code: 'BOOKING_INVALID_STATUS_TRANSITION' };
+                }
+                break;
+            }
+            succeeded = true;
+          } catch {
+            succeeded = false;
+          }
+
+          // Assert
+          expect(succeeded).toBe(shouldSucceed);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('confirmed status should only transition to completed, cancelled, or no_show', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // bookingId
+        bookingStatusArb, // targetStatus
+        async (bookingId, targetStatus) => {
+          // Arrange: Create a confirmed booking
+          const booking = createMockBooking({
+            id: bookingId,
+            status: 'confirmed',
+          });
+
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository(booking),
+            prisma: createMockPrisma(),
+          });
+
+          // Determine expected outcome
+          const validFromConfirmed = ['completed', 'cancelled', 'no_show'];
+          const shouldSucceed = validFromConfirmed.includes(targetStatus);
+
+          // Act
+          let succeeded = false;
+          try {
+            switch (targetStatus) {
+              case 'confirmed':
+                await bookingService.confirmBooking(bookingId);
+                break;
+              case 'cancelled':
+                await bookingService.cancelBooking(bookingId);
+                break;
+              case 'completed':
+                await bookingService.completeBooking(bookingId);
+                break;
+              case 'no_show':
+                await bookingService.markNoShow(bookingId);
+                break;
+              case 'pending':
+                if (!bookingService.canTransition('confirmed', 'pending')) {
+                  throw { code: 'BOOKING_INVALID_STATUS_TRANSITION' };
+                }
+                break;
+            }
+            succeeded = true;
+          } catch {
+            succeeded = false;
+          }
+
+          // Assert
+          expect(succeeded).toBe(shouldSucceed);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+});
+
+/**
  * **Feature: avabooking-architecture, Property 4: Service Existence Validation for Bookings**
  * **Validates: Requirements 2.3**
  *
@@ -780,6 +1093,432 @@ describe('Service Existence Validation Property', () => {
           expect(result).toBeDefined();
           expect(result.tenantId).toBe(tenantId);
           expect(result.serviceId).toBe(serviceId);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+});
+
+
+/**
+ * **Feature: avabooking-architecture, Property 6: Booking Event Emission**
+ * **Validates: Requirements 2.6**
+ *
+ * For any successful booking creation or status update, the Booking_Service
+ * SHALL emit exactly one corresponding event.
+ */
+describe('Booking Event Emission Property', () => {
+  // Helper to create a mock booking
+  const createMockBooking = (overrides: Partial<Booking>): Booking => ({
+    id: 'test-booking-id',
+    tenantId: 'test-tenant-id',
+    clientId: 'test-client-id',
+    staffId: null,
+    serviceId: 'test-service-id',
+    startTime: new Date(),
+    endTime: new Date(Date.now() + 60 * 60 * 1000),
+    status: 'pending',
+    price: new Decimal(100),
+    depositPaid: false,
+    depositAmount: new Decimal(0),
+    notes: null,
+    internalNotes: null,
+    source: 'web',
+    calendarEventId: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...overrides,
+  });
+
+  // Factory to create a mock repository
+  const createMockRepository = (existingBookings: Booking[] = []): IBookingRepository => ({
+    findById: async (id: string) => existingBookings.find((b) => b.id === id) ?? null,
+    findByTenant: async (tenantId: string) => existingBookings.filter((b) => b.tenantId === tenantId),
+    findByFilter: async (filter: BookingFilter) => {
+      return existingBookings.filter((b) => {
+        if (b.tenantId !== filter.tenantId) return false;
+        if (filter.clientId && b.clientId !== filter.clientId) return false;
+        if (filter.staffId && b.staffId !== filter.staffId) return false;
+        if (filter.status && b.status !== filter.status) return false;
+        return true;
+      });
+    },
+    findByDateRange: async (tenantId: string, start: Date, end: Date) => {
+      return existingBookings.filter(
+        (b) => b.tenantId === tenantId && b.startTime >= start && b.startTime <= end
+      );
+    },
+    create: async (data: CreateBookingInput & { endTime: Date; price: Decimal }): Promise<Booking> => ({
+      id: 'new-booking-id',
+      tenantId: data.tenantId,
+      clientId: data.clientId,
+      staffId: data.staffId ?? null,
+      serviceId: data.serviceId,
+      startTime: data.startTime,
+      endTime: data.endTime,
+      status: 'pending',
+      price: data.price,
+      depositPaid: false,
+      depositAmount: new Decimal(0),
+      notes: data.notes ?? null,
+      internalNotes: null,
+      source: 'web',
+      calendarEventId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }),
+    updateStatus: async (id: string, status: BookingStatus): Promise<Booking> => {
+      const booking = existingBookings.find((b) => b.id === id);
+      if (!booking) throw new Error('Booking not found');
+      return { ...booking, status };
+    },
+    update: async (id: string, data: UpdateBookingInput): Promise<Booking> => {
+      const booking = existingBookings.find((b) => b.id === id);
+      if (!booking) throw new Error('Booking not found');
+      return { ...booking, ...data };
+    },
+    delete: async () => {},
+  });
+
+  // Create mock PrismaClient for booking creation
+  const createMockPrisma = (tenantId: string): PrismaClient => {
+    return {
+      tenant: {
+        findUnique: async () => ({ isActive: true }),
+      },
+      service: {
+        findUnique: async () => ({
+          id: 'test-service-id',
+          tenantId,
+          isActive: true,
+          durationMinutes: 60,
+          price: new Decimal(100),
+        }),
+      },
+      booking: {
+        count: async () => 0, // No overlapping bookings
+      },
+    } as unknown as PrismaClient;
+  };
+
+  // Tracking event emitter for testing
+  interface TrackedEvent {
+    type: string;
+    payload: unknown;
+  }
+
+  const createTrackingEventEmitter = () => {
+    const emittedEvents: TrackedEvent[] = [];
+    return {
+      emitter: {
+        emit: (event: string, payload: unknown) => {
+          emittedEvents.push({ type: event, payload });
+        },
+        on: () => {},
+        off: () => {},
+      },
+      getEmittedEvents: () => emittedEvents,
+      clear: () => {
+        emittedEvents.length = 0;
+      },
+    };
+  };
+
+  it('should emit exactly one booking.created event when a booking is successfully created', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // tenantId
+        fc.uuid(), // clientId
+        fc.uuid(), // serviceId
+        fc.date({ min: new Date(), max: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }), // startTime
+        async (tenantId, clientId, serviceId, startTime) => {
+          // Arrange
+          const tracker = createTrackingEventEmitter();
+          const mockPrisma = createMockPrisma(tenantId);
+
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository([]),
+            prisma: mockPrisma,
+            eventEmitter: tracker.emitter,
+          });
+
+          // Act
+          const booking = await bookingService.createBooking({
+            tenantId,
+            clientId,
+            serviceId,
+            startTime,
+          });
+
+          // Assert: Exactly one event emitted
+          const events = tracker.getEmittedEvents();
+          expect(events.length).toBe(1);
+          expect(events[0].type).toBe('booking.created');
+
+          // Verify event payload
+          const payload = events[0].payload as { bookingId: string; tenantId: string };
+          expect(payload.bookingId).toBe(booking.id);
+          expect(payload.tenantId).toBe(tenantId);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should emit exactly one booking.confirmed event when a booking is confirmed', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // bookingId
+        fc.uuid(), // tenantId
+        async (bookingId, tenantId) => {
+          // Arrange: Create a pending booking
+          const pendingBooking = createMockBooking({
+            id: bookingId,
+            tenantId,
+            status: 'pending',
+          });
+
+          const tracker = createTrackingEventEmitter();
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository([pendingBooking]),
+            prisma: createMockPrisma(tenantId),
+            eventEmitter: tracker.emitter,
+          });
+
+          // Act
+          await bookingService.confirmBooking(bookingId);
+
+          // Assert: Exactly one event emitted
+          const events = tracker.getEmittedEvents();
+          expect(events.length).toBe(1);
+          expect(events[0].type).toBe('booking.confirmed');
+
+          // Verify event payload
+          const payload = events[0].payload as { bookingId: string; tenantId: string };
+          expect(payload.bookingId).toBe(bookingId);
+          expect(payload.tenantId).toBe(tenantId);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should emit exactly one booking.cancelled event when a booking is cancelled', async () => {
+    // Test both pending and confirmed bookings can be cancelled
+    const cancellableStatusArb = fc.constantFrom<BookingStatus>('pending', 'confirmed');
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // bookingId
+        fc.uuid(), // tenantId
+        cancellableStatusArb, // initial status
+        fc.option(fc.string({ maxLength: 200 }), { nil: undefined }), // optional reason
+        async (bookingId, tenantId, initialStatus, reason) => {
+          // Arrange: Create a booking that can be cancelled
+          const booking = createMockBooking({
+            id: bookingId,
+            tenantId,
+            status: initialStatus,
+          });
+
+          const tracker = createTrackingEventEmitter();
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository([booking]),
+            prisma: createMockPrisma(tenantId),
+            eventEmitter: tracker.emitter,
+          });
+
+          // Act
+          await bookingService.cancelBooking(bookingId, reason);
+
+          // Assert: Exactly one event emitted
+          const events = tracker.getEmittedEvents();
+          expect(events.length).toBe(1);
+          expect(events[0].type).toBe('booking.cancelled');
+
+          // Verify event payload
+          const payload = events[0].payload as { bookingId: string; tenantId: string; metadata?: { reason?: string } };
+          expect(payload.bookingId).toBe(bookingId);
+          expect(payload.tenantId).toBe(tenantId);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should emit exactly one booking.completed event when a booking is completed', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // bookingId
+        fc.uuid(), // tenantId
+        async (bookingId, tenantId) => {
+          // Arrange: Create a confirmed booking (only confirmed can be completed)
+          const confirmedBooking = createMockBooking({
+            id: bookingId,
+            tenantId,
+            status: 'confirmed',
+          });
+
+          const tracker = createTrackingEventEmitter();
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository([confirmedBooking]),
+            prisma: createMockPrisma(tenantId),
+            eventEmitter: tracker.emitter,
+          });
+
+          // Act
+          await bookingService.completeBooking(bookingId);
+
+          // Assert: Exactly one event emitted
+          const events = tracker.getEmittedEvents();
+          expect(events.length).toBe(1);
+          expect(events[0].type).toBe('booking.completed');
+
+          // Verify event payload
+          const payload = events[0].payload as { bookingId: string; tenantId: string };
+          expect(payload.bookingId).toBe(bookingId);
+          expect(payload.tenantId).toBe(tenantId);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should emit exactly one booking.no_show event when a booking is marked as no-show', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // bookingId
+        fc.uuid(), // tenantId
+        async (bookingId, tenantId) => {
+          // Arrange: Create a confirmed booking (only confirmed can be marked no-show)
+          const confirmedBooking = createMockBooking({
+            id: bookingId,
+            tenantId,
+            status: 'confirmed',
+          });
+
+          const tracker = createTrackingEventEmitter();
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository([confirmedBooking]),
+            prisma: createMockPrisma(tenantId),
+            eventEmitter: tracker.emitter,
+          });
+
+          // Act
+          await bookingService.markNoShow(bookingId);
+
+          // Assert: Exactly one event emitted
+          const events = tracker.getEmittedEvents();
+          expect(events.length).toBe(1);
+          expect(events[0].type).toBe('booking.no_show');
+
+          // Verify event payload
+          const payload = events[0].payload as { bookingId: string; tenantId: string };
+          expect(payload.bookingId).toBe(bookingId);
+          expect(payload.tenantId).toBe(tenantId);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should emit event with correct type for each status transition', async () => {
+    // Map of valid transitions and their expected event types
+    const transitionEventMap: Array<{
+      fromStatus: BookingStatus;
+      toStatus: BookingStatus;
+      expectedEvent: string;
+      method: 'confirmBooking' | 'cancelBooking' | 'completeBooking' | 'markNoShow';
+    }> = [
+      { fromStatus: 'pending', toStatus: 'confirmed', expectedEvent: 'booking.confirmed', method: 'confirmBooking' },
+      { fromStatus: 'pending', toStatus: 'cancelled', expectedEvent: 'booking.cancelled', method: 'cancelBooking' },
+      { fromStatus: 'confirmed', toStatus: 'completed', expectedEvent: 'booking.completed', method: 'completeBooking' },
+      { fromStatus: 'confirmed', toStatus: 'cancelled', expectedEvent: 'booking.cancelled', method: 'cancelBooking' },
+      { fromStatus: 'confirmed', toStatus: 'no_show', expectedEvent: 'booking.no_show', method: 'markNoShow' },
+    ];
+
+    const transitionArb = fc.constantFrom(...transitionEventMap);
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // bookingId
+        fc.uuid(), // tenantId
+        transitionArb, // transition config
+        async (bookingId, tenantId, transition) => {
+          // Arrange: Create a booking with the initial status
+          const booking = createMockBooking({
+            id: bookingId,
+            tenantId,
+            status: transition.fromStatus,
+          });
+
+          const tracker = createTrackingEventEmitter();
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository([booking]),
+            prisma: createMockPrisma(tenantId),
+            eventEmitter: tracker.emitter,
+          });
+
+          // Act: Perform the transition
+          await bookingService[transition.method](bookingId);
+
+          // Assert: Exactly one event with correct type
+          const events = tracker.getEmittedEvents();
+          expect(events.length).toBe(1);
+          expect(events[0].type).toBe(transition.expectedEvent);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should not emit events when status transition fails', async () => {
+    // Invalid transitions that should fail
+    const invalidTransitions: Array<{
+      fromStatus: BookingStatus;
+      method: 'confirmBooking' | 'cancelBooking' | 'completeBooking' | 'markNoShow';
+    }> = [
+      { fromStatus: 'cancelled', method: 'confirmBooking' },
+      { fromStatus: 'cancelled', method: 'completeBooking' },
+      { fromStatus: 'completed', method: 'cancelBooking' },
+      { fromStatus: 'no_show', method: 'confirmBooking' },
+      { fromStatus: 'pending', method: 'completeBooking' }, // Can't complete pending
+      { fromStatus: 'pending', method: 'markNoShow' }, // Can't mark pending as no-show
+    ];
+
+    const invalidTransitionArb = fc.constantFrom(...invalidTransitions);
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uuid(), // bookingId
+        fc.uuid(), // tenantId
+        invalidTransitionArb, // invalid transition config
+        async (bookingId, tenantId, transition) => {
+          // Arrange: Create a booking with the initial status
+          const booking = createMockBooking({
+            id: bookingId,
+            tenantId,
+            status: transition.fromStatus,
+          });
+
+          const tracker = createTrackingEventEmitter();
+          const bookingService = new BookingService({
+            bookingRepo: createMockRepository([booking]),
+            prisma: createMockPrisma(tenantId),
+            eventEmitter: tracker.emitter,
+          });
+
+          // Act: Try to perform invalid transition
+          try {
+            await bookingService[transition.method](bookingId);
+          } catch {
+            // Expected to throw
+          }
+
+          // Assert: No events should be emitted for failed transitions
+          const events = tracker.getEmittedEvents();
+          expect(events.length).toBe(0);
         }
       ),
       { numRuns: 100 }

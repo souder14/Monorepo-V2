@@ -327,10 +327,22 @@
 
     - **Property 4: Service Existence Validation for Bookings**
     - **Validates: Requirements 2.3**
-  - [ ]* 11.5 Write property test for booking status transition validity
+  - [x] 11.5 Write property test for booking status transition validity
+
+
+
+
+
+
     - **Property 5: Booking Status Transition Validity**
     - **Validates: Requirements 2.4**
-  - [ ]* 11.6 Write property test for booking event emission
+  - [x] 11.6 Write property test for booking event emission
+
+
+
+
+
+
     - **Property 6: Booking Event Emission**
     - **Validates: Requirements 2.6**
   - [ ]* 11.7 Write property test for deactivated tenant booking prevention
