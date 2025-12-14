@@ -262,26 +262,43 @@
     - **Property 18: Multi-tenant context resolution**
     - **Validates: Requirements 6.5**
 
-- [ ] 11. Implement route protection
-  - [ ] 11.1 Create authentication middleware for App Router
+- [x] 11. Implement route protection
+
+
+
+
+
+
+  - [x] 11.1 Create authentication middleware for App Router
+
+
     - Redirect unauthenticated users to login
     - Configure public paths
     - _Requirements: 7.1_
-  - [ ] 11.2 Create API route protection utilities
+  - [x] 11.2 Create API route protection utilities
+
+
     - Return 401 for unauthenticated requests
     - Return 403 for insufficient roles
     - _Requirements: 7.2, 7.3_
-  - [ ] 11.3 Write property test for unauthenticated API
+
+  - [x] 11.3 Write property test for unauthenticated API
+
+
     - **Property 19: Unauthenticated API returns 401**
     - **Validates: Requirements 7.2**
-  - [ ] 11.4 Write property test for insufficient role
+
+  - [x] 11.4 Write property test for insufficient role
     - **Property 20: Insufficient role returns 403**
-    - **Validates: Requirements 7.3**
-  - [ ] 11.5 Implement role-based permission checks
+    - **Validates: Requirements 7.2**
+
+  - [x] 11.5 Implement role-based permission checks
     - Create hasPermission utility function
     - Support admin, staff, client role hierarchy
     - _Requirements: 7.5_
-  - [ ] 11.6 Write property test for role permissions
+  - [x] 11.6 Write property test for role permissions
+
+
     - **Property 21: Role-based permission checks**
     - **Validates: Requirements 7.5**
 

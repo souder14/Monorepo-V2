@@ -31,6 +31,21 @@ export type {
   ResolvedTenantContext,
   TenantLookupFn,
 } from './TenantVerification';
+export {
+  UnauthenticatedError,
+  InsufficientRoleError,
+  hasPermission,
+  requireRole,
+  requireAuth,
+  requireAuthWithRole,
+  checkAnyPermission,
+  getRoleLevel,
+  getRolesWithPermission,
+} from './RouteProtection';
+export type {
+  AuthenticatedContext,
+  PermissionCheckResult,
+} from './RouteProtection';
 export type {
   UserWithAuth,
   OAuthAccount,
