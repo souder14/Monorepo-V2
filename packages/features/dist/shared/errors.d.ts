@@ -49,5 +49,11 @@ declare class TenantInactiveError extends ErrorWithCode {
     readonly tenantId: string;
     constructor(tenantId: string);
 }
+/**
+ * Forbidden error for unauthorized access attempts
+ */
+declare class ForbiddenError extends ErrorWithCode {
+    constructor(message?: string);
+}
 
-export { BookingError, ConflictError, ErrorWithCode, NotFoundError, TenantInactiveError, ValidationError };
+export { BookingError, ConflictError, ErrorWithCode, ForbiddenError, NotFoundError, TenantInactiveError, ValidationError };

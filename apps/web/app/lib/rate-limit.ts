@@ -44,6 +44,7 @@ class RateLimiter {
   private cache: Map<string, { count: number; expiresAt: number; lastAccessed: number }>;
   private cleanupTimer?: NodeJS.Timeout;
   private options: Required<RateLimiterOptions>;
+  private hasLoggedCacheWarning = false;
 
   constructor(options: RateLimiterOptions = {}) {
     this.cache = new Map();
@@ -61,7 +62,7 @@ class RateLimiter {
   }
 
   /**
-   * Starts periodic cleanup task that removes expired entries
+   * Starts periodic cleanup task that removes expired entriess
    */
   private startPeriodicCleanup(): void {
     if (this.cleanupTimer) return;
@@ -133,11 +134,17 @@ class RateLimiter {
   private monitorCacheSize(): void {
     const size = this.cache.size;
 
-    if (size >= this.options.warnThreshold && this.options.enableSizeMonitoring) {
-      console.warn(
-        `[RateLimiter] Cache size (${size}) exceeds warning threshold (${this.options.warnThreshold}). ` +
-        `Max size: ${this.options.maxCacheSize}. Consider enabling periodic cleanup or reducing maxCacheSize.`
-      );
+    if (size >= this.options.warnThreshold) {
+      if (this.options.enableSizeMonitoring && !this.hasLoggedCacheWarning) {
+        console.warn(
+          `[RateLimiter] Cache size (${size}) exceeds warning threshold (${this.options.warnThreshold}). ` +
+          `Max size: ${this.options.maxCacheSize}. Consider enabling periodic cleanup or reducing maxCacheSize.`
+        );
+        this.hasLoggedCacheWarning = true;
+      }
+    } else if (this.hasLoggedCacheWarning) {
+      // Reset flag when size falls below threshold so future breaches can warn again
+      this.hasLoggedCacheWarning = false;
     }
   }
 

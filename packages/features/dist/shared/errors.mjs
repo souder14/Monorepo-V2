@@ -44,10 +44,17 @@ var TenantInactiveError = class extends ErrorWithCode {
     this.tenantId = tenantId;
   }
 };
+var ForbiddenError = class extends ErrorWithCode {
+  constructor(message = "Access denied") {
+    super(message, "FORBIDDEN", 403);
+    this.name = "ForbiddenError";
+  }
+};
 export {
   BookingError,
   ConflictError,
   ErrorWithCode,
+  ForbiddenError,
   NotFoundError,
   TenantInactiveError,
   ValidationError

@@ -1,0 +1,27 @@
+{
+  "name": "avabooking",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "type-check": "turbo run type-check",
+    "type-check:ci": "turbo run type-check --force",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "lint:fix": "turbo run lint:fix",
+    "clean": "turbo run clean",
+    "db:generate": "yarn workspace @avabooking/db db:generate",
+    "db:push": "yarn workspace @avabooking/db db:push",
+    "db:migrate": "yarn workspace @avabooking/db db:migrate",
+    "db:studio": "yarn workspace @avabooking/db db:studio"
+  },
+  "devDependencies": {
+    "turbo": "^2.0.0"
+  },
+  "packageManager": "yarn@1.22.22"
+}

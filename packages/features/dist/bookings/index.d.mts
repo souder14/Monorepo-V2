@@ -77,7 +77,7 @@ interface BookingFilter {
  * Booking repository interface
  */
 interface IBookingRepository {
-    findById(id: string): Promise<Booking | null>;
+    findById(id: string, tenantId: string): Promise<Booking | null>;
     findByTenant(tenantId: string): Promise<Booking[]>;
     findByFilter(filter: BookingFilter): Promise<Booking[]>;
     findByDateRange(tenantId: string, start: Date, end: Date): Promise<Booking[]>;
@@ -85,21 +85,21 @@ interface IBookingRepository {
         endTime: Date;
         price: Decimal;
     }): Promise<Booking>;
-    updateStatus(id: string, status: BookingStatus): Promise<Booking>;
-    update(id: string, data: UpdateBookingInput): Promise<Booking>;
-    delete(id: string): Promise<void>;
+    updateStatus(id: string, status: BookingStatus, tenantId: string): Promise<Booking>;
+    update(id: string, data: UpdateBookingInput, tenantId: string): Promise<Booking>;
+    delete(id: string, tenantId: string): Promise<void>;
 }
 /**
  * Booking service dependencies
  */
 interface IBookingService {
     createBooking(input: CreateBookingInput): Promise<Booking>;
-    confirmBooking(bookingId: string): Promise<Booking>;
-    cancelBooking(bookingId: string, reason?: string): Promise<Booking>;
-    completeBooking(bookingId: string): Promise<Booking>;
-    markNoShow(bookingId: string): Promise<Booking>;
+    confirmBooking(bookingId: string, tenantId: string): Promise<Booking>;
+    cancelBooking(bookingId: string, tenantId: string, reason?: string): Promise<Booking>;
+    completeBooking(bookingId: string, tenantId: string): Promise<Booking>;
+    markNoShow(bookingId: string, tenantId: string): Promise<Booking>;
     getBookings(filter: BookingFilter): Promise<Booking[]>;
-    getBookingById(bookingId: string): Promise<Booking>;
+    getBookingById(bookingId: string, tenantId: string): Promise<Booking>;
 }
 /**
  * Booking service dependencies
@@ -135,11 +135,21 @@ declare class BookingRepository implements IBookingRepository {
     private readonly prisma;
     constructor(prisma: PrismaClient);
     /**
-     * Find a booking by ID
+     * Find a booking by ID with tenant isolation
+     * Uses findUnique with composite key for optimal performance
      * @param id - Booking UUID
+     * @param tenantId - Tenant UUID for tenant isolation
      * @returns Booking or null if not found
      */
-    findById(id: string): Promise<Booking | null>;
+    findById(id: string, tenantId: string): Promise<Booking | null>;
+    /**
+     * Verify booking exists and belongs to tenant
+     * Uses findUnique with composite key for optimal performance
+     * @param id - Booking UUID
+     * @param tenantId - Tenant UUID
+     * @throws Error if booking not found or doesn't belong to tenant
+     */
+    private verifyBookingAccess;
     /**
      * Find all bookings for a tenant
      * @param tenantId - Tenant UUID
@@ -170,24 +180,30 @@ declare class BookingRepository implements IBookingRepository {
         price: Decimal;
     }): Promise<Booking>;
     /**
-     * Update booking status
+     * Update booking status with tenant isolation
      * @param id - Booking UUID
      * @param status - New status
+     * @param tenantId - Tenant UUID for tenant isolation
      * @returns Updated booking
+     * @throws Error if booking not found or doesn't belong to tenant
      */
-    updateStatus(id: string, status: BookingStatus): Promise<Booking>;
+    updateStatus(id: string, status: BookingStatus, tenantId: string): Promise<Booking>;
     /**
-     * Update a booking
+     * Update a booking with tenant isolation
      * @param id - Booking UUID
      * @param data - Fields to update
+     * @param tenantId - Tenant UUID for tenant isolation
      * @returns Updated booking
+     * @throws Error if booking not found or doesn't belong to tenant
      */
-    update(id: string, data: UpdateBookingInput): Promise<Booking>;
+    update(id: string, data: UpdateBookingInput, tenantId: string): Promise<Booking>;
     /**
-     * Delete a booking
+     * Delete a booking with tenant isolation
      * @param id - Booking UUID
+     * @param tenantId - Tenant UUID for tenant isolation
+     * @throws Error if booking not found or doesn't belong to tenant
      */
-    delete(id: string): Promise<void>;
+    delete(id: string, tenantId: string): Promise<void>;
 }
 
 /**
@@ -245,45 +261,49 @@ declare class BookingService {
      * Transitions booking from pending to confirmed.
      *
      * @param bookingId - Booking UUID
+     * @param tenantId - Tenant UUID for tenant isolation
      * @returns Updated booking
-     * @throws NotFoundError if booking doesn't exist
+     * @throws NotFoundError if booking doesn't exist or doesn't belong to the tenant
      * @throws BookingError if status transition is invalid
      */
-    confirmBooking(bookingId: string): Promise<Booking>;
+    confirmBooking(bookingId: string, tenantId: string): Promise<Booking>;
     /**
      * Cancel a booking
      *
      * Transitions booking to cancelled status.
      *
      * @param bookingId - Booking UUID
+     * @param tenantId - Tenant UUID for tenant isolation
      * @param reason - Optional cancellation reason
      * @returns Updated booking
-     * @throws NotFoundError if booking doesn't exist
+     * @throws NotFoundError if booking doesn't exist or doesn't belong to the tenant
      * @throws BookingError if status transition is invalid
      */
-    cancelBooking(bookingId: string, reason?: string): Promise<Booking>;
+    cancelBooking(bookingId: string, tenantId: string, reason?: string): Promise<Booking>;
     /**
      * Complete a booking
      *
      * Transitions booking to completed status.
      *
      * @param bookingId - Booking UUID
+     * @param tenantId - Tenant UUID for tenant isolation
      * @returns Updated booking
-     * @throws NotFoundError if booking doesn't exist
+     * @throws NotFoundError if booking doesn't exist or doesn't belong to the tenant
      * @throws BookingError if status transition is invalid
      */
-    completeBooking(bookingId: string): Promise<Booking>;
+    completeBooking(bookingId: string, tenantId: string): Promise<Booking>;
     /**
      * Mark a booking as no-show
      *
      * Transitions booking to no_show status.
      *
      * @param bookingId - Booking UUID
+     * @param tenantId - Tenant UUID for tenant isolation
      * @returns Updated booking
-     * @throws NotFoundError if booking doesn't exist
+     * @throws NotFoundError if booking doesn't exist or doesn't belong to the tenant
      * @throws BookingError if status transition is invalid
      */
-    markNoShow(bookingId: string): Promise<Booking>;
+    markNoShow(bookingId: string, tenantId: string): Promise<Booking>;
     /**
      * Get bookings by filter
      *
@@ -295,10 +315,11 @@ declare class BookingService {
      * Get a booking by ID
      *
      * @param bookingId - Booking UUID
+     * @param tenantId - Tenant UUID for tenant isolation
      * @returns Booking
      * @throws NotFoundError if booking doesn't exist
      */
-    getBookingById(bookingId: string): Promise<Booking>;
+    getBookingById(bookingId: string, tenantId: string): Promise<Booking>;
     /**
      * Check if a status transition is valid (utility method for testing)
      *

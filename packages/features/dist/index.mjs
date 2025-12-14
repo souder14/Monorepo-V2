@@ -1001,17 +1001,35 @@ var BookingRepository = class {
     this.prisma = prisma;
   }
   /**
-   * Find a booking by ID
+   * Find a booking by ID with tenant isolation
+   * Uses findUnique with composite key for optimal performance
    * @param id - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Booking or null if not found
    */
-  async findById(id) {
+  async findById(id, tenantId) {
     const booking = await this.prisma.booking.findUnique({
-      where: { id },
+      where: { id_tenantId: { id, tenantId } },
       select: bookingSelect
     });
     if (!booking) return null;
     return transformBooking(booking);
+  }
+  /**
+   * Verify booking exists and belongs to tenant
+   * Uses findUnique with composite key for optimal performance
+   * @param id - Booking UUID
+   * @param tenantId - Tenant UUID
+   * @throws Error if booking not found or doesn't belong to tenant
+   */
+  async verifyBookingAccess(id, tenantId) {
+    const booking = await this.prisma.booking.findUnique({
+      where: { id_tenantId: { id, tenantId } },
+      select: { id: true }
+    });
+    if (!booking) {
+      throw new Error(`Booking ${id} not found or access denied for tenant ${tenantId}`);
+    }
   }
   /**
    * Find all bookings for a tenant
@@ -1107,12 +1125,15 @@ var BookingRepository = class {
     return transformBooking(booking);
   }
   /**
-   * Update booking status
+   * Update booking status with tenant isolation
    * @param id - Booking UUID
    * @param status - New status
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Updated booking
+   * @throws Error if booking not found or doesn't belong to tenant
    */
-  async updateStatus(id, status) {
+  async updateStatus(id, status, tenantId) {
+    await this.verifyBookingAccess(id, tenantId);
     const booking = await this.prisma.booking.update({
       where: { id },
       data: { status },
@@ -1121,12 +1142,15 @@ var BookingRepository = class {
     return transformBooking(booking);
   }
   /**
-   * Update a booking
+   * Update a booking with tenant isolation
    * @param id - Booking UUID
    * @param data - Fields to update
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Updated booking
+   * @throws Error if booking not found or doesn't belong to tenant
    */
-  async update(id, data) {
+  async update(id, data, tenantId) {
+    await this.verifyBookingAccess(id, tenantId);
     const booking = await this.prisma.booking.update({
       where: { id },
       data,
@@ -1135,10 +1159,13 @@ var BookingRepository = class {
     return transformBooking(booking);
   }
   /**
-   * Delete a booking
+   * Delete a booking with tenant isolation
    * @param id - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
+   * @throws Error if booking not found or doesn't belong to tenant
    */
-  async delete(id) {
+  async delete(id, tenantId) {
+    await this.verifyBookingAccess(id, tenantId);
     await this.prisma.booking.delete({
       where: { id }
     });
@@ -1322,17 +1349,18 @@ var BookingService = class {
    * Transitions booking from pending to confirmed.
    * 
    * @param bookingId - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Updated booking
-   * @throws NotFoundError if booking doesn't exist
+   * @throws NotFoundError if booking doesn't exist or doesn't belong to the tenant
    * @throws BookingError if status transition is invalid
    */
-  async confirmBooking(bookingId) {
-    const booking = await this.bookingRepo.findById(bookingId);
+  async confirmBooking(bookingId, tenantId) {
+    const booking = await this.bookingRepo.findById(bookingId, tenantId);
     if (!booking) {
       throw new NotFoundError("Booking", bookingId);
     }
     this.validateStatusTransition(booking.status, "confirmed");
-    const updated = await this.bookingRepo.updateStatus(bookingId, "confirmed");
+    const updated = await this.bookingRepo.updateStatus(bookingId, "confirmed", tenantId);
     this.emitEvent("booking.confirmed", updated.id, updated.tenantId);
     return updated;
   }
@@ -1342,18 +1370,19 @@ var BookingService = class {
    * Transitions booking to cancelled status.
    * 
    * @param bookingId - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
    * @param reason - Optional cancellation reason
    * @returns Updated booking
-   * @throws NotFoundError if booking doesn't exist
+   * @throws NotFoundError if booking doesn't exist or doesn't belong to the tenant
    * @throws BookingError if status transition is invalid
    */
-  async cancelBooking(bookingId, reason) {
-    const booking = await this.bookingRepo.findById(bookingId);
+  async cancelBooking(bookingId, tenantId, reason) {
+    const booking = await this.bookingRepo.findById(bookingId, tenantId);
     if (!booking) {
       throw new NotFoundError("Booking", bookingId);
     }
     this.validateStatusTransition(booking.status, "cancelled");
-    const updated = await this.bookingRepo.updateStatus(bookingId, "cancelled");
+    const updated = await this.bookingRepo.updateStatus(bookingId, "cancelled", tenantId);
     this.emitEvent("booking.cancelled", updated.id, updated.tenantId, {
       reason,
       cancelledAt: /* @__PURE__ */ new Date()
@@ -1366,17 +1395,18 @@ var BookingService = class {
    * Transitions booking to completed status.
    * 
    * @param bookingId - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Updated booking
-   * @throws NotFoundError if booking doesn't exist
+   * @throws NotFoundError if booking doesn't exist or doesn't belong to the tenant
    * @throws BookingError if status transition is invalid
    */
-  async completeBooking(bookingId) {
-    const booking = await this.bookingRepo.findById(bookingId);
+  async completeBooking(bookingId, tenantId) {
+    const booking = await this.bookingRepo.findById(bookingId, tenantId);
     if (!booking) {
       throw new NotFoundError("Booking", bookingId);
     }
     this.validateStatusTransition(booking.status, "completed");
-    const updated = await this.bookingRepo.updateStatus(bookingId, "completed");
+    const updated = await this.bookingRepo.updateStatus(bookingId, "completed", tenantId);
     this.emitEvent("booking.completed", updated.id, updated.tenantId);
     return updated;
   }
@@ -1386,17 +1416,18 @@ var BookingService = class {
    * Transitions booking to no_show status.
    * 
    * @param bookingId - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Updated booking
-   * @throws NotFoundError if booking doesn't exist
+   * @throws NotFoundError if booking doesn't exist or doesn't belong to the tenant
    * @throws BookingError if status transition is invalid
    */
-  async markNoShow(bookingId) {
-    const booking = await this.bookingRepo.findById(bookingId);
+  async markNoShow(bookingId, tenantId) {
+    const booking = await this.bookingRepo.findById(bookingId, tenantId);
     if (!booking) {
       throw new NotFoundError("Booking", bookingId);
     }
     this.validateStatusTransition(booking.status, "no_show");
-    const updated = await this.bookingRepo.updateStatus(bookingId, "no_show");
+    const updated = await this.bookingRepo.updateStatus(bookingId, "no_show", tenantId);
     this.emitEvent("booking.no_show", updated.id, updated.tenantId);
     return updated;
   }
@@ -1413,11 +1444,12 @@ var BookingService = class {
    * Get a booking by ID
    * 
    * @param bookingId - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Booking
    * @throws NotFoundError if booking doesn't exist
    */
-  async getBookingById(bookingId) {
-    const booking = await this.bookingRepo.findById(bookingId);
+  async getBookingById(bookingId, tenantId) {
+    const booking = await this.bookingRepo.findById(bookingId, tenantId);
     if (!booking) {
       throw new NotFoundError("Booking", bookingId);
     }

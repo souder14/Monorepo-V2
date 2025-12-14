@@ -23,6 +23,7 @@ __export(errors_exports, {
   BookingError: () => BookingError,
   ConflictError: () => ConflictError,
   ErrorWithCode: () => ErrorWithCode,
+  ForbiddenError: () => ForbiddenError,
   NotFoundError: () => NotFoundError,
   TenantInactiveError: () => TenantInactiveError,
   ValidationError: () => ValidationError
@@ -73,11 +74,18 @@ var TenantInactiveError = class extends ErrorWithCode {
     this.tenantId = tenantId;
   }
 };
+var ForbiddenError = class extends ErrorWithCode {
+  constructor(message = "Access denied") {
+    super(message, "FORBIDDEN", 403);
+    this.name = "ForbiddenError";
+  }
+};
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   BookingError,
   ConflictError,
   ErrorWithCode,
+  ForbiddenError,
   NotFoundError,
   TenantInactiveError,
   ValidationError
