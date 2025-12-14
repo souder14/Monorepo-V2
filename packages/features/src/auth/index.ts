@@ -16,6 +16,21 @@ export type {
   JwtPayload,
   JwtValidationResult,
 } from './JwtValidator';
+export {
+  TenantAccessDeniedError,
+  TenantContextError,
+  verifyUserTenantAccess,
+  userBelongsToTenant,
+  extractSubdomain,
+  extractTenantFromRoute,
+  resolveTenantContext,
+  createTenantVerificationMiddleware,
+} from './TenantVerification';
+export type {
+  TenantResolutionContext,
+  ResolvedTenantContext,
+  TenantLookupFn,
+} from './TenantVerification';
 export type {
   UserWithAuth,
   OAuthAccount,
