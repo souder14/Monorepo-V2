@@ -11,16 +11,16 @@ datasource db {
 }
 
 model Tenant {
-  id           String    @id @default(uuid())
-  slug         String    @unique
-  businessName String    @map("business_name")
-  subdomain    String    @unique
-  isActive     Boolean   @default(true) @map("is_active")
-  settings     Json      @default("{}")
-  aiConfig     Json      @default("{}") @map("ai_config")
-  aiCredits    Int       @default(0) @map("ai_credits")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
+  id           String   @id @default(uuid())
+  slug         String   @unique
+  businessName String   @map("business_name")
+  subdomain    String   @unique
+  isActive     Boolean  @default(true) @map("is_active")
+  settings     Json     @default("{}")
+  aiConfig     Json     @default("{}") @map("ai_config")
+  aiCredits    Int      @default(0) @map("ai_credits")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
   users    User[]
   staff    Staff[]
@@ -47,7 +47,8 @@ model User {
   createdAt               DateTime  @default(now()) @map("created_at")
   updatedAt               DateTime  @updatedAt @map("updated_at")
 
-  tenant         Tenant               @relation(fields: [tenantId], references: [id])
+  tenant         Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  staff          Staff?
   clientBookings Booking[]            @relation("ClientBookings")
   oauthAccounts  OAuthAccount[]
   resetTokens    PasswordResetToken[]
@@ -57,7 +58,6 @@ model User {
   @@index([email])
   @@map("users")
 }
-
 
 model Staff {
   id             String   @id @default(uuid())
@@ -73,7 +73,8 @@ model Staff {
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
-  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user     User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
   bookings Booking[]
 
   @@unique([tenantId, email])
@@ -97,7 +98,7 @@ model Service {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
-  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   bookings Booking[]
 
   @@index([tenantId])
@@ -125,11 +126,12 @@ model Booking {
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
 
-  tenant  Tenant   @relation(fields: [tenantId], references: [id])
-  client  User     @relation("ClientBookings", fields: [clientId], references: [id])
-  staff   Staff?   @relation(fields: [staffId], references: [id])
-  service Service  @relation(fields: [serviceId], references: [id])
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client  User    @relation("ClientBookings", fields: [clientId], references: [id], onDelete: Cascade)
+  staff   Staff?  @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
+  @@unique([id, tenantId])
   @@index([tenantId, startTime])
   @@index([tenantId, status])
   @@index([staffId, startTime])

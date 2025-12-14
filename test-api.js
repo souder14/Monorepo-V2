@@ -26,6 +26,30 @@ function replaceVariables(str, variables) {
   });
 }
 
+// Recursively replace variables in nested objects/arrays
+function replaceVariablesDeep(value, variables) {
+  if (value === null || value === undefined) {
+    return value;
+  }
+  if (Buffer.isBuffer(value)) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    return replaceVariables(value, variables);
+  }
+  if (Array.isArray(value)) {
+    return value.map(item => replaceVariablesDeep(item, variables));
+  }
+  if (typeof value === 'object') {
+    const result = {};
+    for (const key of Object.keys(value)) {
+      result[key] = replaceVariablesDeep(value[key], variables);
+    }
+    return result;
+  }
+  return value;
+}
+
 // Make HTTP request
 function makeRequest(options, body) {
   return new Promise((resolve, reject) => {
@@ -93,12 +117,7 @@ async function runTest(request, variables) {
       if (typeof request.body === 'string') {
         body = replaceVariables(request.body, variables);
       } else {
-        const bodyObj = JSON.parse(JSON.stringify(request.body));
-        Object.keys(bodyObj).forEach(key => {
-          if (typeof bodyObj[key] === 'string') {
-            bodyObj[key] = replaceVariables(bodyObj[key], variables);
-          }
-        });
+        const bodyObj = replaceVariablesDeep(JSON.parse(JSON.stringify(request.body)), variables);
         body = JSON.stringify(bodyObj);
         if (!headers['Content-Type']) {
           headers['Content-Type'] = 'application/json';
@@ -111,8 +130,9 @@ async function runTest(request, variables) {
 
     // Make request
     const options = {
+      protocol: url.protocol,
       hostname: url.hostname,
-      port: url.port || 3000,
+      port: url.port ? Number(url.port) : (url.protocol === 'https:' ? 443 : 80),
       path: url.pathname + url.search,
       method: request.method,
       headers: headers

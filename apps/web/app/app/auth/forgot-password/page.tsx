@@ -4,6 +4,39 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Sparkles, AlertCircle, CheckCircle2, Mail } from 'lucide-react';
 
+const FORGOT_PASSWORD_TIMEOUT_MS = 15_000;
+
+function safeJsonParse(text: string): unknown | null {
+    try {
+        return JSON.parse(text) as unknown;
+    } catch {
+        return null;
+    }
+}
+
+async function safeReadJson(response: Response): Promise<unknown | null> {
+    const text = await response.text().catch(() => '');
+    const trimmed = text.trim();
+
+    if (!trimmed) return null;
+
+    const contentType = response.headers.get('content-type') ?? '';
+    const looksLikeJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+
+    if (!contentType.includes('application/json') && !looksLikeJson) return null;
+
+    return safeJsonParse(trimmed);
+}
+
+function getErrorMessage(data: unknown): string | null {
+    if (!data || typeof data !== 'object') return null;
+
+    const record = data as Record<string, unknown>;
+    const raw = record.error ?? record.message;
+
+    return typeof raw === 'string' && raw.trim() ? raw : null;
+}
+
 export default function ForgotPasswordPage() {
     const [email, setEmail] = useState('');
     const [loading, setLoading] = useState(false);
@@ -22,26 +55,37 @@ export default function ForgotPasswordPage() {
 
         try {
             // Call real API endpoint (Requirement 4.1)
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), FORGOT_PASSWORD_TIMEOUT_MS);
+
             const response = await fetch('/api/auth/forgot-password', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify({ email }),
-            });
+                signal: controller.signal,
+            }).finally(() => clearTimeout(timeoutId));
 
-            const data = await response.json();
+            const data = await safeReadJson(response);
 
             if (!response.ok) {
-                throw new Error(data.error || 'Failed to send reset email');
+                throw new Error(getErrorMessage(data) || `Failed to send reset email (${response.status})`);
             }
 
             // Always show success to prevent enumeration (Requirement 4.2)
             setSuccess(true);
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error(err);
-            // Show generic error
-            setError('Failed to send reset email. Please try again.');
+
+            const errorName =
+                typeof err === 'object' && err !== null && 'name' in err ? (err as { name?: unknown }).name : null;
+
+            if (errorName === 'AbortError') {
+                setError('Request timed out. Please try again.');
+            } else {
+                setError('Failed to send reset email. Please try again.');
+            }
         } finally {
             setLoading(false);
         }
@@ -124,8 +168,9 @@ export default function ForgotPasswordPage() {
                         ) : (
                             <form className="space-y-4" onSubmit={handleSubmit}>
                                 <div>
-                                    <label className="block text-sm font-medium text-foreground mb-1.5 ml-1">Email</label>
+                                    <label htmlFor="forgot-password-email" className="block text-sm font-medium text-foreground mb-1.5 ml-1">Email</label>
                                     <input
+                                        id="forgot-password-email"
                                         type="email"
                                         placeholder="you@company.com"
                                         value={email}

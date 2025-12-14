@@ -88,14 +88,14 @@ export interface BookingFilter {
  * Booking repository interface
  */
 export interface IBookingRepository {
-  findById(id: string): Promise<Booking | null>;
+  findById(id: string, tenantId: string): Promise<Booking | null>;
   findByTenant(tenantId: string): Promise<Booking[]>;
   findByFilter(filter: BookingFilter): Promise<Booking[]>;
   findByDateRange(tenantId: string, start: Date, end: Date): Promise<Booking[]>;
   create(data: CreateBookingInput & { endTime: Date; price: Decimal }): Promise<Booking>;
-  updateStatus(id: string, status: BookingStatus): Promise<Booking>;
-  update(id: string, data: UpdateBookingInput): Promise<Booking>;
-  delete(id: string): Promise<void>;
+  updateStatus(id: string, status: BookingStatus, tenantId: string): Promise<Booking>;
+  update(id: string, data: UpdateBookingInput, tenantId: string): Promise<Booking>;
+  delete(id: string, tenantId: string): Promise<void>;
 }
 
 /**
@@ -103,12 +103,12 @@ export interface IBookingRepository {
  */
 export interface IBookingService {
   createBooking(input: CreateBookingInput): Promise<Booking>;
-  confirmBooking(bookingId: string): Promise<Booking>;
-  cancelBooking(bookingId: string, reason?: string): Promise<Booking>;
-  completeBooking(bookingId: string): Promise<Booking>;
-  markNoShow(bookingId: string): Promise<Booking>;
+  confirmBooking(bookingId: string, tenantId: string): Promise<Booking>;
+  cancelBooking(bookingId: string, tenantId: string, reason?: string): Promise<Booking>;
+  completeBooking(bookingId: string, tenantId: string): Promise<Booking>;
+  markNoShow(bookingId: string, tenantId: string): Promise<Booking>;
   getBookings(filter: BookingFilter): Promise<Booking[]>;
-  getBookingById(bookingId: string): Promise<Booking>;
+  getBookingById(bookingId: string, tenantId: string): Promise<Booking>;
 }
 
 /**

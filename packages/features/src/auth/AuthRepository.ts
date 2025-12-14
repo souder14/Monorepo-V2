@@ -5,7 +5,7 @@
  * Uses select instead of include for performance and security.
  */
 
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import type {
   UserWithAuth,
   OAuthAccount,

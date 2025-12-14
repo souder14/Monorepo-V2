@@ -40,23 +40,44 @@ function redactSensitiveText(value: string): string {
   return redacted;
 }
 
+/** Type guard for ErrorWithCode - checks for code and statusCode properties */
+function isErrorWithCode(error: unknown): error is Error & { code: string; statusCode: number; field?: string } {
+  return (
+    error instanceof Error &&
+    'code' in error &&
+    typeof (error as Record<string, unknown>).code === 'string' &&
+    'statusCode' in error &&
+    typeof (error as Record<string, unknown>).statusCode === 'number'
+  );
+}
+
 function sanitizeError(error: unknown, options?: { includeStack?: boolean }): SanitizedError {
   const includeStack = options?.includeStack ?? false;
+
+  if (isErrorWithCode(error)) {
+    const sanitized: SanitizedError = {
+      name: error.name || 'Error',
+      message: redactSensitiveText(error.message ?? ''),
+      code: error.code,
+      statusCode: error.statusCode,
+    };
+
+    if (typeof error.field === 'string') {
+      sanitized.field = error.field;
+    }
+
+    if (includeStack && typeof error.stack === 'string') {
+      sanitized.stack = redactSensitiveText(error.stack);
+    }
+
+    return sanitized;
+  }
 
   if (error instanceof Error) {
     const sanitized: SanitizedError = {
       name: error.name || 'Error',
       message: redactSensitiveText(error.message ?? ''),
     };
-
-    if (error instanceof ErrorWithCode) {
-      sanitized.code = error.code;
-      sanitized.statusCode = error.statusCode;
-
-      if ('field' in error && typeof error.field === 'string') {
-        sanitized.field = error.field;
-      }
-    }
 
     if (includeStack && typeof error.stack === 'string') {
       sanitized.stack = redactSensitiveText(error.stack);
@@ -104,6 +125,58 @@ export type AuthenticatedUser = {
 };
 
 type JwtPayload = Record<string, unknown>;
+
+type SessionClaims = {
+  id: string;
+  email: string;
+  role: UserRole;
+  tenantId: string;
+  tenantSlug: string;
+};
+
+function readNonEmptyString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+const VALID_USER_ROLES: readonly UserRole[] = ['admin', 'staff', 'client'];
+
+function isUserRole(value: unknown): value is UserRole {
+  return typeof value === 'string' && (VALID_USER_ROLES as readonly string[]).includes(value);
+}
+
+function validateSessionClaims(token: Record<string, unknown>): SessionClaims {
+  const id = readNonEmptyString(token.id);
+  const email = readNonEmptyString(token.email);
+  const tenantId = readNonEmptyString(token.tenantId);
+  const tenantSlug = readNonEmptyString(token.tenantSlug);
+  const role = isUserRole(token.role) ? token.role : null;
+
+  const invalidFields: string[] = [];
+  if (!id) invalidFields.push('id');
+  if (!email) invalidFields.push('email');
+  if (!role) invalidFields.push('role');
+  if (!tenantId) invalidFields.push('tenantId');
+  if (!tenantSlug) invalidFields.push('tenantSlug');
+
+  if (invalidFields.length > 0) {
+    throw new ErrorWithCode(
+      `Invalid authentication token: missing or invalid ${invalidFields.join(', ')}`,
+      'UNAUTHORIZED',
+      401
+    );
+  }
+
+  // After validation, we know these are non-null strings
+  return {
+    id: id as string,
+    email: email as string,
+    role: role as UserRole,
+    tenantId: tenantId as string,
+    tenantSlug: tenantSlug as string,
+  };
+}
 
 function base64UrlToBuffer(input: string): Buffer {
   const base64 = input.replace(/-/g, '+').replace(/_/g, '/');
@@ -196,14 +269,50 @@ export async function getAuthenticatedSession(
     return null;
   }
 
-  // Extract user data from JWT token
-  return {
-    userId: token.id as string,
-    email: token.email as string,
-    role: token.role as UserRole,
-    tenantId: token.tenantId as string,
-    tenantSlug: token.tenantSlug as string,
-  };
+  // Extract user data from JWT token (validate required fields at runtime)
+  try {
+    const claims = validateSessionClaims(token as unknown as Record<string, unknown>);
+    return {
+      userId: claims.id,
+      email: claims.email,
+      role: claims.role,
+      tenantId: claims.tenantId,
+      tenantSlug: claims.tenantSlug,
+    };
+  } catch (error) {
+    // Handle expected validation failures (ErrorWithCode with UNAUTHORIZED/VALIDATION codes)
+    // These are normal cases like malformed tokens or missing claims - return null to trigger 401
+    // Note: High-volume validation failures should be rate-limited upstream (e.g., at API gateway)
+    // to prevent log flooding from brute-force or misconfigured clients
+    const isExpectedValidationError =
+      error instanceof ErrorWithCode &&
+      (error.code === 'UNAUTHORIZED' || error.code === 'VALIDATION_ERROR');
+
+    const sanitized = sanitizeError(error);
+    const context = {
+      hasToken: !!token,
+      tokenSub: typeof token.sub === 'string' ? '[present]' : '[missing]',
+    };
+
+    if (isExpectedValidationError) {
+      // Expected validation failure - log at warn level for visibility in production
+      // These indicate client issues (bad tokens, missing claims) not server errors
+      console.warn('Session validation failed (expected):', {
+        error: sanitized,
+        context,
+      });
+      return null;
+    }
+
+    // Unexpected error - log and rethrow so it surfaces to monitoring/error tracking
+    // This catches programming errors, database issues, or other unexpected failures
+    console.error('Session validation failed (unexpected):', {
+      error: sanitized,
+      context,
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+    throw error;
+  }
 }
 
 /**
@@ -325,7 +434,7 @@ export function handleAPIError(error: unknown, res: NextApiResponse): void {
   const includeStack = process.env.NODE_ENV !== 'production';
   console.error('API Error', sanitizeError(error, { includeStack }));
 
-  if (error instanceof ErrorWithCode) {
+  if (isErrorWithCode(error)) {
     const errorResponse: APIErrorResponse = {
       error: {
         code: error.code,
@@ -334,7 +443,7 @@ export function handleAPIError(error: unknown, res: NextApiResponse): void {
     };
 
     // Add field if it exists
-    if ('field' in error && typeof error.field === 'string') {
+    if (typeof error.field === 'string') {
       errorResponse.error.field = error.field;
     }
 

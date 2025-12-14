@@ -361,7 +361,8 @@ describe('Booking Slot Availability Validation Property', () => {
           // New booking starts after existing ends (no overlap)
           const newStart = new Date(existingEnd.getTime() + (gapMinutes - 60) * 60 * 1000);
 
-          const mockPrisma = createMockPrisma([], true, true, true); // Empty bookings for count
+          // Pass existing booking to Prisma mock so overlap check is actually exercised
+          const mockPrisma = createMockPrisma([existingBooking], true, true, true);
           (mockPrisma.service as any).findUnique = async () => ({
             id: serviceId,
             tenantId,
@@ -423,7 +424,8 @@ describe('Booking Slot Availability Validation Property', () => {
           });
 
           // New booking for staff2 at the same time (should be allowed)
-          const mockPrisma = createMockPrisma([], true, true, true); // No overlap for different staff
+          // Pass existing booking to Prisma mock - overlap check should pass since staffId differs
+          const mockPrisma = createMockPrisma([existingBooking], true, true, true);
           (mockPrisma.service as any).findUnique = async () => ({
             id: serviceId,
             tenantId,
@@ -483,7 +485,8 @@ describe('Booking Slot Availability Validation Property', () => {
           });
 
           // New booking at the same time (should be allowed since existing is not confirmed)
-          const mockPrisma = createMockPrisma([], true, true, true); // No confirmed bookings
+          // Pass existing booking to Prisma mock - overlap check should pass since status is not 'confirmed'
+          const mockPrisma = createMockPrisma([existingBooking], true, true, true);
           (mockPrisma.service as any).findUnique = async () => ({
             id: serviceId,
             tenantId,
@@ -607,6 +610,7 @@ describe('Booking Status Transition Validity Property', () => {
             id: bookingId,
             status: currentStatus,
           });
+          const tenantId = booking.tenantId;
 
           const bookingService = new BookingService({
             bookingRepo: createMockRepository(booking),
@@ -625,16 +629,16 @@ describe('Booking Status Transition Validity Property', () => {
             // Use the appropriate method based on the target status
             switch (newStatus) {
               case 'confirmed':
-                await bookingService.confirmBooking(bookingId);
+                await bookingService.confirmBooking(bookingId, tenantId);
                 break;
               case 'cancelled':
-                await bookingService.cancelBooking(bookingId);
+                await bookingService.cancelBooking(bookingId, tenantId);
                 break;
               case 'completed':
-                await bookingService.completeBooking(bookingId);
+                await bookingService.completeBooking(bookingId, tenantId);
                 break;
               case 'no_show':
-                await bookingService.markNoShow(bookingId);
+                await bookingService.markNoShow(bookingId, tenantId);
                 break;
               case 'pending':
                 // There's no method to transition TO pending, so this should always fail
@@ -726,6 +730,7 @@ describe('Booking Status Transition Validity Property', () => {
             id: bookingId,
             status: 'pending',
           });
+          const tenantId = booking.tenantId;
 
           const bookingService = new BookingService({
             bookingRepo: createMockRepository(booking),
@@ -741,16 +746,16 @@ describe('Booking Status Transition Validity Property', () => {
           try {
             switch (targetStatus) {
               case 'confirmed':
-                await bookingService.confirmBooking(bookingId);
+                await bookingService.confirmBooking(bookingId, tenantId);
                 break;
               case 'cancelled':
-                await bookingService.cancelBooking(bookingId);
+                await bookingService.cancelBooking(bookingId, tenantId);
                 break;
               case 'completed':
-                await bookingService.completeBooking(bookingId);
+                await bookingService.completeBooking(bookingId, tenantId);
                 break;
               case 'no_show':
-                await bookingService.markNoShow(bookingId);
+                await bookingService.markNoShow(bookingId, tenantId);
                 break;
               case 'pending':
                 // No method to transition to pending
@@ -783,6 +788,7 @@ describe('Booking Status Transition Validity Property', () => {
             id: bookingId,
             status: 'confirmed',
           });
+          const tenantId = booking.tenantId;
 
           const bookingService = new BookingService({
             bookingRepo: createMockRepository(booking),
@@ -798,16 +804,16 @@ describe('Booking Status Transition Validity Property', () => {
           try {
             switch (targetStatus) {
               case 'confirmed':
-                await bookingService.confirmBooking(bookingId);
+                await bookingService.confirmBooking(bookingId, tenantId);
                 break;
               case 'cancelled':
-                await bookingService.cancelBooking(bookingId);
+                await bookingService.cancelBooking(bookingId, tenantId);
                 break;
               case 'completed':
-                await bookingService.completeBooking(bookingId);
+                await bookingService.completeBooking(bookingId, tenantId);
                 break;
               case 'no_show':
-                await bookingService.markNoShow(bookingId);
+                await bookingService.markNoShow(bookingId, tenantId);
                 break;
               case 'pending':
                 if (!bookingService.canTransition('confirmed', 'pending')) {
@@ -1287,7 +1293,7 @@ describe('Booking Event Emission Property', () => {
           });
 
           // Act
-          await bookingService.confirmBooking(bookingId);
+          await bookingService.confirmBooking(bookingId, tenantId);
 
           // Assert: Exactly one event emitted
           const events = tracker.getEmittedEvents();
@@ -1330,7 +1336,7 @@ describe('Booking Event Emission Property', () => {
           });
 
           // Act
-          await bookingService.cancelBooking(bookingId, reason);
+          await bookingService.cancelBooking(bookingId, tenantId, reason);
 
           // Assert: Exactly one event emitted
           const events = tracker.getEmittedEvents();
@@ -1368,7 +1374,7 @@ describe('Booking Event Emission Property', () => {
           });
 
           // Act
-          await bookingService.completeBooking(bookingId);
+          await bookingService.completeBooking(bookingId, tenantId);
 
           // Assert: Exactly one event emitted
           const events = tracker.getEmittedEvents();
@@ -1406,7 +1412,7 @@ describe('Booking Event Emission Property', () => {
           });
 
           // Act
-          await bookingService.markNoShow(bookingId);
+          await bookingService.markNoShow(bookingId, tenantId);
 
           // Assert: Exactly one event emitted
           const events = tracker.getEmittedEvents();
@@ -1438,6 +1444,25 @@ describe('Booking Event Emission Property', () => {
       { fromStatus: 'confirmed', toStatus: 'no_show', expectedEvent: 'booking.no_show', method: 'markNoShow' },
     ];
 
+    // Type-safe helper to invoke transition methods
+    const invokeTransition = async (
+      service: BookingService,
+      method: 'confirmBooking' | 'cancelBooking' | 'completeBooking' | 'markNoShow',
+      bookingId: string,
+      tenantId: string
+    ): Promise<Booking> => {
+      switch (method) {
+        case 'confirmBooking':
+          return service.confirmBooking(bookingId, tenantId);
+        case 'cancelBooking':
+          return service.cancelBooking(bookingId, tenantId);
+        case 'completeBooking':
+          return service.completeBooking(bookingId, tenantId);
+        case 'markNoShow':
+          return service.markNoShow(bookingId, tenantId);
+      }
+    };
+
     const transitionArb = fc.constantFrom(...transitionEventMap);
 
     await fc.assert(
@@ -1460,8 +1485,8 @@ describe('Booking Event Emission Property', () => {
             eventEmitter: tracker.emitter,
           });
 
-          // Act: Perform the transition
-          await bookingService[transition.method](bookingId);
+          // Act: Perform the transition using type-safe helper
+          await invokeTransition(bookingService, transition.method, bookingId, tenantId);
 
           // Assert: Exactly one event with correct type
           const events = tracker.getEmittedEvents();
@@ -1487,6 +1512,25 @@ describe('Booking Event Emission Property', () => {
       { fromStatus: 'pending', method: 'markNoShow' }, // Can't mark pending as no-show
     ];
 
+    // Type-safe helper to invoke transition methods
+    const invokeTransition = async (
+      service: BookingService,
+      method: 'confirmBooking' | 'cancelBooking' | 'completeBooking' | 'markNoShow',
+      bookingId: string,
+      tenantId: string
+    ): Promise<Booking> => {
+      switch (method) {
+        case 'confirmBooking':
+          return service.confirmBooking(bookingId, tenantId);
+        case 'cancelBooking':
+          return service.cancelBooking(bookingId, tenantId);
+        case 'completeBooking':
+          return service.completeBooking(bookingId, tenantId);
+        case 'markNoShow':
+          return service.markNoShow(bookingId, tenantId);
+      }
+    };
+
     const invalidTransitionArb = fc.constantFrom(...invalidTransitions);
 
     await fc.assert(
@@ -1509,9 +1553,9 @@ describe('Booking Event Emission Property', () => {
             eventEmitter: tracker.emitter,
           });
 
-          // Act: Try to perform invalid transition
+          // Act: Try to perform invalid transition using type-safe helper
           try {
-            await bookingService[transition.method](bookingId);
+            await invokeTransition(bookingService, transition.method, bookingId, tenantId);
           } catch {
             // Expected to throw
           }
@@ -1779,7 +1823,7 @@ describe('Deactivated Tenant Booking Prevention Property', () => {
           });
 
           // Act: Get booking by ID (should work even with deactivated tenant)
-          const result = await bookingService.getBookingById(bookingId);
+          const result = await bookingService.getBookingById(bookingId, tenantId);
 
           // Assert: Should return the booking
           expect(result).toBeDefined();

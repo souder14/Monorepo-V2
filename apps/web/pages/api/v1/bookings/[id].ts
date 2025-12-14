@@ -10,7 +10,7 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@avabooking/db';
 import { BookingRepository } from '@avabooking/features/bookings/BookingRepository';
 import { BookingService } from '@avabooking/features/bookings/BookingService';
-import { handleAPIError, sendSuccess, requireAPIAuth, verifyTenantIsolation } from '../_utils';
+import { handleAPIError, sendSuccess, requireAPIAuth } from '../_utils';
 
 export default async function handler(
   req: NextApiRequest,
@@ -55,11 +55,8 @@ async function handleGet(req: NextApiRequest, res: NextApiResponse): Promise<voi
     prisma,
   });
 
-  // Get booking
-  const booking = await bookingService.getBookingById(id);
-
-  // Verify tenant isolation (Requirement 6.2)
-  verifyTenantIsolation(session, booking.tenantId);
+  // Get booking with tenant isolation (Requirement 6.2)
+  const booking = await bookingService.getBookingById(id, session.tenantId);
 
   sendSuccess(res, booking);
 }

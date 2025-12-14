@@ -68,16 +68,11 @@ async function handleCreate(req: NextApiRequest, res: NextApiResponse): Promise<
   const body = req.body as Record<string, unknown>;
 
   // Validate required fields
-  validateRequired(body, ['tenantId', 'clientId', 'serviceId', 'startTime']);
-
-  const requestedTenantId = body.tenantId as string;
-
-  // Verify tenant isolation (Requirement 6.2)
-  verifyTenantIsolation(session, requestedTenantId);
+  validateRequired(body, ['clientId', 'serviceId', 'startTime']);
 
   // Parse input
   const input = {
-    tenantId: requestedTenantId,
+    tenantId: session.tenantId,
     clientId: body.clientId as string,
     serviceId: body.serviceId as string,
     startTime: parseDate(body.startTime),

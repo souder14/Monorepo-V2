@@ -88,3 +88,13 @@ export class TenantInactiveError extends ErrorWithCode {
     this.tenantId = tenantId;
   }
 }
+
+/**
+ * Forbidden error for unauthorized access attempts
+ */
+export class ForbiddenError extends ErrorWithCode {
+  constructor(message: string = 'Access denied') {
+    super(message, 'FORBIDDEN', 403);
+    this.name = 'ForbiddenError';
+  }
+}

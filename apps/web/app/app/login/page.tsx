@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Sparkles, ArrowLeft, Sun, Moon, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Sparkles, ArrowLeft, Sun, Moon, AlertCircle } from 'lucide-react';
 import { useTheme } from '@/components/providers/ThemeProvider';
 import { useAuth } from '@/hooks/useAuth';
 import { signIn } from 'next-auth/react';
@@ -53,19 +53,38 @@ export default function LoginPage() {
 
         try {
             // Sign in with Google OAuth (Requirement 3.1)
+            // Use `redirect: false` so we can reliably surface immediate NextAuth errors locally.
+            // On success, manually navigate to the returned URL to begin the OAuth redirect flow.
             const result = await signIn('google', {
                 callbackUrl: '/dashboard',
-                redirect: true,
+                redirect: false,
             });
 
-            // Handle OAuth callback errors (Requirement 3.5)
-            if (result?.error) {
-                setError('Authentication failed. Please try again.');
+            if (!result) {
+                setError('Failed to start Google sign-in. Please try again.');
+                setOauthLoading(false);
+                return;
             }
+
+            if (result.error) {
+                // Some OAuth errors only appear after the provider redirects back, but this catches
+                // immediate NextAuth failures (misconfig, blocked provider, etc.).
+                setError('Authentication failed. Please try again.');
+                setOauthLoading(false);
+                return;
+            }
+
+            if (result.url) {
+                window.location.href = result.url;
+                return;
+            }
+
+            // Missing result.url indicates an error - do not navigate
+            setError('Failed to start Google sign-in. Please try again.');
+            setOauthLoading(false);
         } catch (err: any) {
             console.error('Google sign in error:', err);
             setError('Failed to sign in with Google. Please try again.');
-        } finally {
             setOauthLoading(false);
         }
     };

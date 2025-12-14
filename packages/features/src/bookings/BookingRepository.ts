@@ -74,18 +74,38 @@ export class BookingRepository implements IBookingRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
   /**
-   * Find a booking by ID
+   * Find a booking by ID with tenant isolation
+   * Uses findUnique with composite key for optimal performance
    * @param id - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Booking or null if not found
    */
-  async findById(id: string): Promise<Booking | null> {
+  async findById(id: string, tenantId: string): Promise<Booking | null> {
     const booking = await this.prisma.booking.findUnique({
-      where: { id },
+      where: { id_tenantId: { id, tenantId } },
       select: bookingSelect,
     });
 
     if (!booking) return null;
     return transformBooking(booking);
+  }
+
+  /**
+   * Verify booking exists and belongs to tenant
+   * Uses findUnique with composite key for optimal performance
+   * @param id - Booking UUID
+   * @param tenantId - Tenant UUID
+   * @throws Error if booking not found or doesn't belong to tenant
+   */
+  private async verifyBookingAccess(id: string, tenantId: string): Promise<void> {
+    const booking = await this.prisma.booking.findUnique({
+      where: { id_tenantId: { id, tenantId } },
+      select: { id: true },
+    });
+
+    if (!booking) {
+      throw new Error(`Booking ${id} not found or access denied for tenant ${tenantId}`);
+    }
   }
 
   /**
@@ -195,12 +215,17 @@ export class BookingRepository implements IBookingRepository {
   }
 
   /**
-   * Update booking status
+   * Update booking status with tenant isolation
    * @param id - Booking UUID
    * @param status - New status
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Updated booking
+   * @throws Error if booking not found or doesn't belong to tenant
    */
-  async updateStatus(id: string, status: BookingStatus): Promise<Booking> {
+  async updateStatus(id: string, status: BookingStatus, tenantId: string): Promise<Booking> {
+    // Verify tenant access before update
+    await this.verifyBookingAccess(id, tenantId);
+
     const booking = await this.prisma.booking.update({
       where: { id },
       data: { status },
@@ -211,12 +236,17 @@ export class BookingRepository implements IBookingRepository {
   }
 
   /**
-   * Update a booking
+   * Update a booking with tenant isolation
    * @param id - Booking UUID
    * @param data - Fields to update
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Updated booking
+   * @throws Error if booking not found or doesn't belong to tenant
    */
-  async update(id: string, data: UpdateBookingInput): Promise<Booking> {
+  async update(id: string, data: UpdateBookingInput, tenantId: string): Promise<Booking> {
+    // Verify tenant access before update
+    await this.verifyBookingAccess(id, tenantId);
+
     const booking = await this.prisma.booking.update({
       where: { id },
       data,
@@ -227,10 +257,15 @@ export class BookingRepository implements IBookingRepository {
   }
 
   /**
-   * Delete a booking
+   * Delete a booking with tenant isolation
    * @param id - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
+   * @throws Error if booking not found or doesn't belong to tenant
    */
-  async delete(id: string): Promise<void> {
+  async delete(id: string, tenantId: string): Promise<void> {
+    // Verify tenant access before delete
+    await this.verifyBookingAccess(id, tenantId);
+
     await this.prisma.booking.delete({
       where: { id },
     });

@@ -15,7 +15,6 @@ import {
   sendSuccess,
   validateRequired,
   requireAPIAuth,
-  verifyTenantIsolation,
   type AuthenticatedContext,
 } from '../../_utils';
 
@@ -59,7 +58,7 @@ export default async function handler(
     }
 
     const bookingRepo = new BookingRepository(prisma);
-    const booking = await bookingRepo.findById(id);
+    const booking = await bookingRepo.findById(id, session.tenantId);
     if (!booking) {
       res.status(404).json({
         error: {
@@ -69,9 +68,6 @@ export default async function handler(
       });
       return;
     }
-
-    // Verify tenant isolation (Requirement 6.2)
-    verifyTenantIsolation(session, booking.tenantId);
 
     if (!canUpdateBookingStatus(session, booking)) {
       res.status(403).json({

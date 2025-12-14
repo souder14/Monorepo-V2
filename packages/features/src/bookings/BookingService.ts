@@ -6,7 +6,7 @@
  */
 
 import type { PrismaClient } from '@prisma/client';
-import { NotFoundError, ValidationError, ConflictError, BookingError, TenantInactiveError } from '../shared/errors';
+import { NotFoundError, ValidationError, ConflictError, BookingError, TenantInactiveError, ForbiddenError } from '../shared/errors';
 import type { IEventEmitter } from '../shared/types';
 import type { IAvailabilityService } from '../availability/types';
 import type {
@@ -239,19 +239,21 @@ export class BookingService {
    * Transitions booking from pending to confirmed.
    * 
    * @param bookingId - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Updated booking
    * @throws NotFoundError if booking doesn't exist
+   * @throws ForbiddenError if booking doesn't belong to the tenant
    * @throws BookingError if status transition is invalid
    */
-  async confirmBooking(bookingId: string): Promise<Booking> {
-    const booking = await this.bookingRepo.findById(bookingId);
+  async confirmBooking(bookingId: string, tenantId: string): Promise<Booking> {
+    const booking = await this.bookingRepo.findById(bookingId, tenantId);
     if (!booking) {
       throw new NotFoundError('Booking', bookingId);
     }
 
     this.validateStatusTransition(booking.status, 'confirmed');
 
-    const updated = await this.bookingRepo.updateStatus(bookingId, 'confirmed');
+    const updated = await this.bookingRepo.updateStatus(bookingId, 'confirmed', tenantId);
 
     // Emit booking confirmed event
     this.emitEvent('booking.confirmed', updated.id, updated.tenantId);
@@ -265,20 +267,22 @@ export class BookingService {
    * Transitions booking to cancelled status.
    * 
    * @param bookingId - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
    * @param reason - Optional cancellation reason
    * @returns Updated booking
    * @throws NotFoundError if booking doesn't exist
+   * @throws ForbiddenError if booking doesn't belong to the tenant
    * @throws BookingError if status transition is invalid
    */
-  async cancelBooking(bookingId: string, reason?: string): Promise<Booking> {
-    const booking = await this.bookingRepo.findById(bookingId);
+  async cancelBooking(bookingId: string, tenantId: string, reason?: string): Promise<Booking> {
+    const booking = await this.bookingRepo.findById(bookingId, tenantId);
     if (!booking) {
       throw new NotFoundError('Booking', bookingId);
     }
 
     this.validateStatusTransition(booking.status, 'cancelled');
 
-    const updated = await this.bookingRepo.updateStatus(bookingId, 'cancelled');
+    const updated = await this.bookingRepo.updateStatus(bookingId, 'cancelled', tenantId);
 
     // Emit booking cancelled event
     this.emitEvent('booking.cancelled', updated.id, updated.tenantId, {
@@ -295,19 +299,21 @@ export class BookingService {
    * Transitions booking to completed status.
    * 
    * @param bookingId - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Updated booking
    * @throws NotFoundError if booking doesn't exist
+   * @throws ForbiddenError if booking doesn't belong to the tenant
    * @throws BookingError if status transition is invalid
    */
-  async completeBooking(bookingId: string): Promise<Booking> {
-    const booking = await this.bookingRepo.findById(bookingId);
+  async completeBooking(bookingId: string, tenantId: string): Promise<Booking> {
+    const booking = await this.bookingRepo.findById(bookingId, tenantId);
     if (!booking) {
       throw new NotFoundError('Booking', bookingId);
     }
 
     this.validateStatusTransition(booking.status, 'completed');
 
-    const updated = await this.bookingRepo.updateStatus(bookingId, 'completed');
+    const updated = await this.bookingRepo.updateStatus(bookingId, 'completed', tenantId);
 
     // Emit booking completed event
     this.emitEvent('booking.completed', updated.id, updated.tenantId);
@@ -321,19 +327,21 @@ export class BookingService {
    * Transitions booking to no_show status.
    * 
    * @param bookingId - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Updated booking
    * @throws NotFoundError if booking doesn't exist
+   * @throws ForbiddenError if booking doesn't belong to the tenant
    * @throws BookingError if status transition is invalid
    */
-  async markNoShow(bookingId: string): Promise<Booking> {
-    const booking = await this.bookingRepo.findById(bookingId);
+  async markNoShow(bookingId: string, tenantId: string): Promise<Booking> {
+    const booking = await this.bookingRepo.findById(bookingId, tenantId);
     if (!booking) {
       throw new NotFoundError('Booking', bookingId);
     }
 
     this.validateStatusTransition(booking.status, 'no_show');
 
-    const updated = await this.bookingRepo.updateStatus(bookingId, 'no_show');
+    const updated = await this.bookingRepo.updateStatus(bookingId, 'no_show', tenantId);
 
     // Emit booking no-show event
     this.emitEvent('booking.no_show', updated.id, updated.tenantId);
@@ -355,11 +363,12 @@ export class BookingService {
    * Get a booking by ID
    * 
    * @param bookingId - Booking UUID
+   * @param tenantId - Tenant UUID for tenant isolation
    * @returns Booking
    * @throws NotFoundError if booking doesn't exist
    */
-  async getBookingById(bookingId: string): Promise<Booking> {
-    const booking = await this.bookingRepo.findById(bookingId);
+  async getBookingById(bookingId: string, tenantId: string): Promise<Booking> {
+    const booking = await this.bookingRepo.findById(bookingId, tenantId);
     if (!booking) {
       throw new NotFoundError('Booking', bookingId);
     }
