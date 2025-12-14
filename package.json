@@ -4,7 +4,8 @@
   "private": true,
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/*",
+    "apps/web/app"
   ],
   "scripts": {
     "dev": "turbo run dev",

@@ -109,9 +109,16 @@ var AuthRepository = class {
    * @returns User with auth data or null
    */
   async findUserByEmail(email, tenantId) {
-    const where = tenantId ? { tenantId_email: { tenantId, email } } : { email };
+    if (tenantId) {
+      const user2 = await this.prisma.user.findUnique({
+        where: { tenantId_email: { tenantId, email } },
+        select: userWithAuthSelect
+      });
+      if (!user2) return null;
+      return transformUserWithAuth(user2);
+    }
     const user = await this.prisma.user.findFirst({
-      where,
+      where: { email },
       select: userWithAuthSelect
     });
     if (!user) return null;
@@ -1002,14 +1009,14 @@ var BookingRepository = class {
   }
   /**
    * Find a booking by ID with tenant isolation
-   * Uses findUnique with composite key for optimal performance
+   * Uses findFirst with id + tenantId for tenant isolation
    * @param id - Booking UUID
    * @param tenantId - Tenant UUID for tenant isolation
    * @returns Booking or null if not found
    */
   async findById(id, tenantId) {
-    const booking = await this.prisma.booking.findUnique({
-      where: { id_tenantId: { id, tenantId } },
+    const booking = await this.prisma.booking.findFirst({
+      where: { id, tenantId },
       select: bookingSelect
     });
     if (!booking) return null;
@@ -1017,14 +1024,14 @@ var BookingRepository = class {
   }
   /**
    * Verify booking exists and belongs to tenant
-   * Uses findUnique with composite key for optimal performance
+   * Uses findFirst with id + tenantId for tenant isolation
    * @param id - Booking UUID
    * @param tenantId - Tenant UUID
    * @throws Error if booking not found or doesn't belong to tenant
    */
   async verifyBookingAccess(id, tenantId) {
-    const booking = await this.prisma.booking.findUnique({
-      where: { id_tenantId: { id, tenantId } },
+    const booking = await this.prisma.booking.findFirst({
+      where: { id, tenantId },
       select: { id: true }
     });
     if (!booking) {
@@ -2803,9 +2810,16 @@ var TenantRepository = class {
    * @returns Updated tenant
    */
   async update(id, data) {
+    const updateData = {
+      ...data.businessName !== void 0 && { businessName: data.businessName },
+      ...data.settings !== void 0 && { settings: data.settings },
+      ...data.aiConfig !== void 0 && { aiConfig: data.aiConfig },
+      ...data.aiCredits !== void 0 && { aiCredits: data.aiCredits },
+      ...data.isActive !== void 0 && { isActive: data.isActive }
+    };
     const tenant = await this.prisma.tenant.update({
       where: { id },
-      data,
+      data: updateData,
       select: tenantSelect
     });
     return tenant;

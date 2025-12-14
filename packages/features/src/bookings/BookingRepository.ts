@@ -75,14 +75,14 @@ export class BookingRepository implements IBookingRepository {
 
   /**
    * Find a booking by ID with tenant isolation
-   * Uses findUnique with composite key for optimal performance
+   * Uses findFirst with id + tenantId for tenant isolation
    * @param id - Booking UUID
    * @param tenantId - Tenant UUID for tenant isolation
    * @returns Booking or null if not found
    */
   async findById(id: string, tenantId: string): Promise<Booking | null> {
-    const booking = await this.prisma.booking.findUnique({
-      where: { id_tenantId: { id, tenantId } },
+    const booking = await this.prisma.booking.findFirst({
+      where: { id, tenantId },
       select: bookingSelect,
     });
 
@@ -92,14 +92,14 @@ export class BookingRepository implements IBookingRepository {
 
   /**
    * Verify booking exists and belongs to tenant
-   * Uses findUnique with composite key for optimal performance
+   * Uses findFirst with id + tenantId for tenant isolation
    * @param id - Booking UUID
    * @param tenantId - Tenant UUID
    * @throws Error if booking not found or doesn't belong to tenant
    */
   private async verifyBookingAccess(id: string, tenantId: string): Promise<void> {
-    const booking = await this.prisma.booking.findUnique({
-      where: { id_tenantId: { id, tenantId } },
+    const booking = await this.prisma.booking.findFirst({
+      where: { id, tenantId },
       select: { id: true },
     });
 

@@ -136,7 +136,7 @@ declare class BookingRepository implements IBookingRepository {
     constructor(prisma: PrismaClient);
     /**
      * Find a booking by ID with tenant isolation
-     * Uses findUnique with composite key for optimal performance
+     * Uses findFirst with id + tenantId for tenant isolation
      * @param id - Booking UUID
      * @param tenantId - Tenant UUID for tenant isolation
      * @returns Booking or null if not found
@@ -144,7 +144,7 @@ declare class BookingRepository implements IBookingRepository {
     findById(id: string, tenantId: string): Promise<Booking | null>;
     /**
      * Verify booking exists and belongs to tenant
-     * Uses findUnique with composite key for optimal performance
+     * Uses findFirst with id + tenantId for tenant isolation
      * @param id - Booking UUID
      * @param tenantId - Tenant UUID
      * @throws Error if booking not found or doesn't belong to tenant

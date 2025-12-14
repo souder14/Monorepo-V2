@@ -104,11 +104,7 @@ export const bookingRouter = router({
     .query(async ({ ctx, input }) => {
       try {
         const service = createBookingService(ctx.prisma);
-        const booking = await service.getBookingById(input.bookingId);
-
-        if (booking.tenantId !== ctx.tenant.id) {
-          throw new TRPCError({ code: 'NOT_FOUND', message: 'Booking not found' });
-        }
+        const booking = await service.getBookingById(input.bookingId, ctx.tenant.id);
 
         return booking;
       } catch (error) {
@@ -123,21 +119,17 @@ export const bookingRouter = router({
   updateStatus: protectedTenantProcedure.input(updateStatusSchema).mutation(async ({ ctx, input }) => {
     try {
       const service = createBookingService(ctx.prisma);
-      const existing = await service.getBookingById(input.bookingId);
-
-      if (existing.tenantId !== ctx.tenant.id) {
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'Booking not found' });
-      }
+      const tenantId = ctx.tenant.id;
 
       switch (input.status) {
         case 'confirmed':
-          return await service.confirmBooking(input.bookingId);
+          return await service.confirmBooking(input.bookingId, tenantId);
         case 'cancelled':
-          return await service.cancelBooking(input.bookingId, input.reason);
+          return await service.cancelBooking(input.bookingId, tenantId, input.reason);
         case 'completed':
-          return await service.completeBooking(input.bookingId);
+          return await service.completeBooking(input.bookingId, tenantId);
         case 'no_show':
-          return await service.markNoShow(input.bookingId);
+          return await service.markNoShow(input.bookingId, tenantId);
         default: {
           const exhaustiveCheck: never = input.status;
           throw new TRPCError({

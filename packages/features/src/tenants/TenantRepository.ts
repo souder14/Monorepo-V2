@@ -5,7 +5,7 @@
  * Uses select instead of include for performance and security.
  */
 
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient, Prisma } from '@prisma/client';
 import type {
   Tenant,
   CreateTenantInput,
@@ -44,7 +44,7 @@ export class TenantRepository implements ITenantRepository {
       select: tenantSelect,
     });
 
-    return tenant;
+    return tenant as Tenant | null;
   }
 
   /**
@@ -58,7 +58,7 @@ export class TenantRepository implements ITenantRepository {
       select: tenantSelect,
     });
 
-    return tenant;
+    return tenant as Tenant | null;
   }
 
   /**
@@ -72,7 +72,7 @@ export class TenantRepository implements ITenantRepository {
       select: tenantSelect,
     });
 
-    return tenant;
+    return tenant as Tenant | null;
   }
 
   /**
@@ -86,13 +86,13 @@ export class TenantRepository implements ITenantRepository {
         slug: data.slug,
         businessName: data.businessName,
         subdomain: data.subdomain,
-        settings: data.settings ?? {},
-        aiConfig: data.aiConfig ?? {},
+        settings: (data.settings ?? {}) as Prisma.InputJsonValue,
+        aiConfig: (data.aiConfig ?? {}) as Prisma.InputJsonValue,
       },
       select: tenantSelect,
     });
 
-    return tenant;
+    return tenant as Tenant;
   }
 
   /**
@@ -102,12 +102,20 @@ export class TenantRepository implements ITenantRepository {
    * @returns Updated tenant
    */
   async update(id: string, data: UpdateTenantInput): Promise<Tenant> {
+    const updateData: Prisma.TenantUpdateInput = {
+      ...(data.businessName !== undefined && { businessName: data.businessName }),
+      ...(data.settings !== undefined && { settings: data.settings as Prisma.InputJsonValue }),
+      ...(data.aiConfig !== undefined && { aiConfig: data.aiConfig as Prisma.InputJsonValue }),
+      ...(data.aiCredits !== undefined && { aiCredits: data.aiCredits }),
+      ...(data.isActive !== undefined && { isActive: data.isActive }),
+    };
+
     const tenant = await this.prisma.tenant.update({
       where: { id },
-      data,
+      data: updateData,
       select: tenantSelect,
     });
 
-    return tenant;
+    return tenant as Tenant;
   }
 }

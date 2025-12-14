@@ -1,18 +1,12 @@
 import { PrismaClient } from '@prisma/client';
+import { JsonValue } from '@prisma/client/runtime/library';
 
 /**
  * Tenant feature types
  *
  * Types and interfaces for tenant management functionality.
  */
-/**
- * JSON value type for settings fields
- */
-type JsonValue = string | number | boolean | null | JsonObject | JsonArray;
-type JsonObject = {
-    [key: string]: JsonValue;
-};
-type JsonArray = JsonValue[];
+
 /**
  * Tenant entity type with selected fields for performance
  */

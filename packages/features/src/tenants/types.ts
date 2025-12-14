@@ -4,12 +4,9 @@
  * Types and interfaces for tenant management functionality.
  */
 
-/**
- * JSON value type for settings fields
- */
-export type JsonValue = string | number | boolean | null | JsonObject | JsonArray;
-export type JsonObject = { [key: string]: JsonValue };
-export type JsonArray = JsonValue[];
+import type { JsonValue } from '@prisma/client/runtime/library';
+
+export type { JsonValue };
 
 /**
  * Tenant entity type with selected fields for performance
