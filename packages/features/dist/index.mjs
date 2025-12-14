@@ -74,13 +74,16 @@ var oauthAccountSelect = {
   userId: true,
   provider: true,
   providerAccountId: true,
+  createdAt: true,
+  updatedAt: true
+};
+var oauthAccountWithTokensSelect = {
+  ...oauthAccountSelect,
   accessToken: true,
   refreshToken: true,
   expiresAt: true,
   tokenType: true,
-  scope: true,
-  createdAt: true,
-  updatedAt: true
+  scope: true
 };
 var resetTokenSelect = {
   id: true,
@@ -108,7 +111,7 @@ var AuthRepository = class {
   async findUserByEmail(email, tenantId) {
     const where = tenantId ? { tenantId_email: { tenantId, email } } : { email };
     const user = await this.prisma.user.findFirst({
-      where: tenantId ? { tenantId, email } : { email },
+      where,
       select: userWithAuthSelect
     });
     if (!user) return null;
@@ -182,7 +185,7 @@ var AuthRepository = class {
       where: {
         provider_providerAccountId: { provider, providerAccountId }
       },
-      select: oauthAccountSelect
+      select: oauthAccountWithTokensSelect
     });
     return account;
   }
@@ -203,7 +206,7 @@ var AuthRepository = class {
         tokenType: data.tokenType,
         scope: data.scope
       },
-      select: oauthAccountSelect
+      select: oauthAccountWithTokensSelect
     });
     return account;
   }
@@ -257,11 +260,57 @@ var AuthRepository = class {
     return resetToken;
   }
   /**
+   * Consume a password reset token (atomic get and delete)
+   * @param token - Token string
+   * @returns Reset token if found and deleted, null otherwise
+   */
+  async consumeResetToken(token) {
+    try {
+      const resetToken = await this.prisma.passwordResetToken.delete({
+        where: { token },
+        select: resetTokenSelect
+      });
+      return resetToken;
+    } catch (error) {
+      if (error.code === "P2025") {
+        return null;
+      }
+      throw error;
+    }
+  }
+  /**
+   * Atomically consume token and update password
+   * @param token - Reset token
+   * @param passwordHash - New password hash
+   * @returns True if successful, false if token invalid/expired
+   */
+  async performPasswordReset(token, passwordHash) {
+    return this.prisma.$transaction(async (tx) => {
+      const resetToken = await tx.passwordResetToken.findUnique({
+        where: { token }
+      });
+      if (!resetToken) {
+        return false;
+      }
+      if (resetToken.expiresAt < /* @__PURE__ */ new Date()) {
+        return false;
+      }
+      await tx.passwordResetToken.delete({
+        where: { token }
+      });
+      await tx.user.update({
+        where: { id: resetToken.userId },
+        data: { passwordHash }
+      });
+      return true;
+    });
+  }
+  /**
    * Delete a password reset token
    * @param token - Token string to delete
    */
   async deleteResetToken(token) {
-    await this.prisma.passwordResetToken.delete({
+    await this.prisma.passwordResetToken.deleteMany({
       where: { token }
     });
   }
@@ -269,8 +318,12 @@ var AuthRepository = class {
 
 // src/auth/AuthService.ts
 import bcrypt from "bcryptjs";
+import { randomBytes } from "crypto";
 var BCRYPT_COST_FACTOR = 10;
 var MIN_PASSWORD_LENGTH = 8;
+var RESET_TOKEN_EXPIRY_MS = 60 * 60 * 1e3;
+var RESET_TOKEN_BYTES = 32;
+var DUMMY_HASH = "$2b$10$whsEpazRcS1NBVw4/Fo64OrejMQPpKsP0ZSwB0HwGgP9t1EIQ0qdC";
 var AuthError = class extends ErrorWithCode {
   constructor(message, code, statusCode = 401) {
     super(message, `AUTH_${code}`, statusCode);
@@ -285,8 +338,8 @@ function toAuthUser(user) {
     lastName: user.lastName,
     role: user.role,
     tenantId: user.tenantId,
-    tenantSlug: user.tenant.slug,
-    tenantName: user.tenant.businessName
+    tenantSlug: user.tenant?.slug ?? "",
+    tenantName: user.tenant?.businessName ?? ""
   };
 }
 var AuthService = class {
@@ -319,17 +372,9 @@ var AuthService = class {
    */
   async verifyCredentials(email, password, tenantId) {
     const user = await this.authRepository.findUserByEmail(email, tenantId);
-    if (!user) {
-      return null;
-    }
-    if (!user.passwordHash) {
-      return null;
-    }
-    if (!user.isActive) {
-      return null;
-    }
-    const isValid = await this.verifyPassword(password, user.passwordHash);
-    if (!isValid) {
+    const hashToVerify = user?.passwordHash || DUMMY_HASH;
+    const isPasswordValid = await this.verifyPassword(password, hashToVerify);
+    if (!user || !user.passwordHash || !user.isActive || !isPasswordValid) {
       return null;
     }
     return toAuthUser(user);
@@ -360,17 +405,559 @@ var AuthService = class {
       );
     }
     const passwordHash = await this.hashPassword(data.password);
-    const user = await this.authRepository.createUser({
-      tenantId: data.tenantId,
-      email: data.email,
-      passwordHash,
-      firstName: data.firstName,
-      lastName: data.lastName,
-      role: data.role
-    });
-    return toAuthUser(user);
+    try {
+      const user = await this.authRepository.createUser({
+        tenantId: data.tenantId,
+        email: data.email,
+        passwordHash,
+        firstName: data.firstName,
+        lastName: data.lastName,
+        role: data.role
+      });
+      return toAuthUser(user);
+    } catch (error) {
+      if (error.code === "P2002") {
+        throw new AuthError(
+          "An account with this email already exists",
+          "EMAIL_EXISTS",
+          400
+        );
+      }
+      throw error;
+    }
+  }
+  /**
+   * Generate a secure password reset token
+   * @param email - User email
+   * @param tenantId - Optional tenant ID for scoping
+   * @returns Reset token string
+   * @throws AuthError if user not found (but returns same response for security)
+   */
+  async generateResetToken(email, tenantId) {
+    const tokenBytes = randomBytes(RESET_TOKEN_BYTES);
+    const token = tokenBytes.toString("hex");
+    const expiresAt = new Date(Date.now() + RESET_TOKEN_EXPIRY_MS);
+    const user = await this.authRepository.findUserByEmail(email, tenantId);
+    if (user) {
+      await this.authRepository.createResetToken(user.id, token, expiresAt);
+    }
+    return token;
+  }
+  /**
+   * Verify a password reset token and return user info
+   * @param token - Reset token string
+   * @returns User info if token valid, null if invalid/expired
+   */
+  async verifyResetToken(token) {
+    const resetToken = await this.authRepository.findResetToken(token);
+    if (!resetToken) {
+      return null;
+    }
+    if (resetToken.expiresAt < /* @__PURE__ */ new Date()) {
+      return null;
+    }
+    const user = await this.authRepository.findUserById(resetToken.userId);
+    if (!user) {
+      return null;
+    }
+    return {
+      userId: user.id,
+      email: user.email
+    };
+  }
+  /**
+   * Reset user password using a valid token
+   * @param token - Reset token string
+   * @param newPassword - New password (plain text)
+   * @returns True if reset successful, false if token invalid/expired
+   * @throws AuthError if password validation fails
+   */
+  async resetPassword(token, newPassword) {
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      throw new AuthError(
+        `Password must be at least ${MIN_PASSWORD_LENGTH} characters`,
+        "INVALID_PASSWORD",
+        400
+      );
+    }
+    const passwordHash = await this.hashPassword(newPassword);
+    return this.authRepository.performPasswordReset(token, passwordHash);
   }
 };
+
+// src/auth/JwtValidator.ts
+import { createHmac, timingSafeEqual } from "crypto";
+var ALLOWED_ALGORITHMS = ["HS256"];
+var JwtValidationError = class extends ErrorWithCode {
+  constructor(message, code, statusCode = 401) {
+    super(message, `JWT_${code}`, statusCode);
+    this.name = "JwtValidationError";
+  }
+};
+function base64UrlEncode(str) {
+  return Buffer.from(str).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+}
+function base64UrlDecode(str) {
+  let padded = str.replace(/-/g, "+").replace(/_/g, "/");
+  const padding = padded.length % 4;
+  if (padding) {
+    padded += "=".repeat(4 - padding);
+  }
+  return Buffer.from(padded, "base64").toString("utf8");
+}
+function createSignature(data, secret) {
+  const hmac = createHmac("sha256", secret);
+  hmac.update(data);
+  return hmac.digest("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+}
+var JwtValidator = class {
+  constructor(secret, options) {
+    this.secret = secret;
+    if (!secret || secret.length < 32) {
+      throw new JwtValidationError(
+        "JWT secret must be at least 32 characters",
+        "INVALID_SECRET",
+        500
+      );
+    }
+    this.allowedAlgorithms = options?.allowedAlgorithms ?? ALLOWED_ALGORITHMS;
+  }
+  /**
+   * Decode and validate JWT header
+   * @param token - JWT token string
+   * @returns Decoded header
+   * @throws JwtValidationError if header is invalid or algorithm not allowed
+   */
+  decodeHeader(token) {
+    const parts = token.split(".");
+    if (parts.length !== 3) {
+      throw new JwtValidationError(
+        "Invalid token format",
+        "INVALID_FORMAT",
+        401
+      );
+    }
+    try {
+      const headerJson = base64UrlDecode(parts[0]);
+      const header = JSON.parse(headerJson);
+      if (!header || typeof header !== "object") {
+        throw new JwtValidationError(
+          "Invalid token header",
+          "INVALID_HEADER",
+          401
+        );
+      }
+      return header;
+    } catch (err) {
+      if (err instanceof JwtValidationError) {
+        throw err;
+      }
+      throw new JwtValidationError(
+        "Failed to decode token header",
+        "INVALID_HEADER",
+        401
+      );
+    }
+  }
+  /**
+   * Validate the algorithm in the JWT header
+   * Prevents algorithm confusion attacks (alg:none, RS256->HS256 substitution)
+   * 
+   * @param header - Decoded JWT header
+   * @throws JwtValidationError if algorithm is not allowed
+   */
+  validateAlgorithm(header) {
+    const { alg } = header;
+    if (!alg || typeof alg !== "string") {
+      throw new JwtValidationError(
+        "Token algorithm is missing",
+        "MISSING_ALGORITHM",
+        401
+      );
+    }
+    if (alg.toLowerCase() === "none") {
+      throw new JwtValidationError(
+        'Algorithm "none" is not allowed',
+        "ALGORITHM_NONE_NOT_ALLOWED",
+        401
+      );
+    }
+    if (!this.allowedAlgorithms.includes(alg)) {
+      throw new JwtValidationError(
+        `Algorithm "${alg}" is not allowed. Allowed: ${this.allowedAlgorithms.join(", ")}`,
+        "ALGORITHM_NOT_ALLOWED",
+        401
+      );
+    }
+  }
+  /**
+   * Validate JWT signature
+   * @param token - JWT token string
+   * @returns True if signature is valid
+   * @throws JwtValidationError if token format is invalid or algorithm not allowed
+   */
+  validateSignature(token) {
+    const parts = token.split(".");
+    if (parts.length !== 3) {
+      throw new JwtValidationError(
+        "Invalid token format",
+        "INVALID_FORMAT",
+        401
+      );
+    }
+    const header = this.decodeHeader(token);
+    this.validateAlgorithm(header);
+    const [headerPart, payload, signature] = parts;
+    const data = `${headerPart}.${payload}`;
+    const expectedSignature = createSignature(data, this.secret);
+    try {
+      const sigBuffer = Buffer.from(signature, "base64url");
+      const expectedBuffer = Buffer.from(expectedSignature, "base64url");
+      let a = sigBuffer;
+      let b = expectedBuffer;
+      if (a.length !== b.length) {
+        if (a.length > b.length) {
+          b = Buffer.concat([b, Buffer.alloc(a.length - b.length).fill(0)]);
+        } else {
+          a = Buffer.concat([a, Buffer.alloc(b.length - a.length).fill(0)]);
+        }
+      }
+      return timingSafeEqual(a, b);
+    } catch {
+      return false;
+    }
+  }
+  /**
+   * Check if JWT is expired
+   * @param token - JWT token string
+   * @param currentTime - Optional current time for testing (defaults to Date.now())
+   * @returns True if token is expired
+   */
+  isExpired(token, currentTime) {
+    const payload = this.decodePayload(token);
+    if (!payload || typeof payload.exp !== "number") {
+      return true;
+    }
+    const now = currentTime ?? Math.floor(Date.now() / 1e3);
+    return payload.exp < now;
+  }
+  /**
+   * Decode JWT payload without validation
+   * @param token - JWT token string
+   * @returns Decoded payload or null if invalid
+   */
+  decodePayload(token) {
+    try {
+      const parts = token.split(".");
+      if (parts.length !== 3) {
+        return null;
+      }
+      const payloadJson = base64UrlDecode(parts[1]);
+      return JSON.parse(payloadJson);
+    } catch {
+      return null;
+    }
+  }
+  /**
+   * Fully validate a JWT token (signature + expiration)
+   * @param token - JWT token string
+   * @param currentTime - Optional current time for testing
+   * @returns Validation result with payload if valid
+   */
+  validate(token, currentTime) {
+    if (!token || typeof token !== "string") {
+      return {
+        valid: false,
+        error: "Token is required",
+        errorCode: "MISSING_TOKEN"
+      };
+    }
+    try {
+      if (!this.validateSignature(token)) {
+        return {
+          valid: false,
+          error: "Invalid token signature",
+          errorCode: "INVALID_SIGNATURE"
+        };
+      }
+    } catch (err) {
+      if (err instanceof JwtValidationError) {
+        return {
+          valid: false,
+          error: err.message,
+          errorCode: err.code.replace("JWT_", "")
+        };
+      }
+      return {
+        valid: false,
+        error: "Token validation failed",
+        errorCode: "VALIDATION_ERROR"
+      };
+    }
+    if (this.isExpired(token, currentTime)) {
+      return {
+        valid: false,
+        error: "Token has expired",
+        errorCode: "TOKEN_EXPIRED"
+      };
+    }
+    const payload = this.decodePayload(token);
+    if (!payload) {
+      return {
+        valid: false,
+        error: "Failed to decode token payload",
+        errorCode: "DECODE_ERROR"
+      };
+    }
+    return {
+      valid: true,
+      payload
+    };
+  }
+  /**
+   * Create a JWT token (for testing purposes)
+   * @param payload - Token payload
+   * @param expiresIn - Expiration time in seconds from now
+   * @returns JWT token string
+   */
+  createToken(payload, expiresIn = 3600) {
+    const now = Math.floor(Date.now() / 1e3);
+    const fullPayload = {
+      sub: payload.sub ?? "",
+      iat: now,
+      exp: now + expiresIn,
+      email: payload.email ?? "",
+      firstName: payload.firstName ?? null,
+      lastName: payload.lastName ?? null,
+      role: payload.role ?? "client",
+      tenantId: payload.tenantId ?? "",
+      tenantSlug: payload.tenantSlug ?? "",
+      tenantName: payload.tenantName ?? "",
+      ...payload
+    };
+    const header = { alg: "HS256", typ: "JWT" };
+    const headerEncoded = base64UrlEncode(JSON.stringify(header));
+    const payloadEncoded = base64UrlEncode(JSON.stringify(fullPayload));
+    const data = `${headerEncoded}.${payloadEncoded}`;
+    const signature = createSignature(data, this.secret);
+    return `${data}.${signature}`;
+  }
+};
+var SENSITIVE_FIELDS = [
+  "passwordHash",
+  "password",
+  "resetToken",
+  "accessToken",
+  "refreshToken",
+  "secret",
+  "apiKey",
+  "privateKey"
+];
+function sanitizeSession(obj, visited = /* @__PURE__ */ new WeakMap()) {
+  if (!obj || typeof obj !== "object") {
+    return obj;
+  }
+  if (visited.has(obj)) {
+    return visited.get(obj);
+  }
+  if (Array.isArray(obj)) {
+    const sanitizedArray = [];
+    visited.set(obj, sanitizedArray);
+    obj.forEach((item) => {
+      sanitizedArray.push(sanitizeSession(item, visited));
+    });
+    return sanitizedArray;
+  }
+  const result = {};
+  visited.set(obj, result);
+  for (const [key, value] of Object.entries(obj)) {
+    if (SENSITIVE_FIELDS.some(
+      (field) => key.toLowerCase().includes(field.toLowerCase())
+    )) {
+      continue;
+    }
+    result[key] = sanitizeSession(value, visited);
+  }
+  return result;
+}
+
+// src/auth/TenantVerification.ts
+var TenantAccessDeniedError = class extends ErrorWithCode {
+  constructor(userTenantId, requestedTenantId) {
+    super(
+      "Access denied: User does not belong to the requested tenant",
+      "TENANT_ACCESS_DENIED",
+      403
+    );
+    this.name = "TenantAccessDeniedError";
+    this.userTenantId = userTenantId;
+    this.requestedTenantId = requestedTenantId;
+  }
+};
+var TenantContextError = class extends ErrorWithCode {
+  constructor(message) {
+    super(message, "TENANT_CONTEXT_ERROR", 400);
+    this.name = "TenantContextError";
+  }
+};
+function verifyUserTenantAccess(user, requestedTenantId) {
+  if (user.tenantId !== requestedTenantId) {
+    throw new TenantAccessDeniedError(user.tenantId, requestedTenantId);
+  }
+  return true;
+}
+function userBelongsToTenant(user, requestedTenantId) {
+  return user.tenantId === requestedTenantId;
+}
+function extractSubdomain(hostname, baseDomain) {
+  const normalizedHost = hostname.toLowerCase().trim();
+  const normalizedBase = baseDomain.toLowerCase().trim();
+  if (normalizedHost === "localhost" || normalizedHost.startsWith("localhost:") || /^\d+\.\d+\.\d+\.\d+/.test(normalizedHost)) {
+    return null;
+  }
+  if (!normalizedHost.endsWith(normalizedBase)) {
+    return null;
+  }
+  const subdomain = normalizedHost.slice(0, normalizedHost.length - normalizedBase.length).replace(/\.$/, "");
+  if (!subdomain || subdomain === "www") {
+    return null;
+  }
+  return subdomain;
+}
+function extractTenantFromRoute(path) {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const segments = normalizedPath.split("/").filter(Boolean);
+  if (segments.length > 0) {
+    const potentialSlug = segments[0];
+    const nonTenantRoutes = [
+      "api",
+      "auth",
+      "login",
+      "signup",
+      "booking",
+      "_next",
+      "static",
+      "favicon.ico"
+    ];
+    if (!nonTenantRoutes.includes(potentialSlug.toLowerCase())) {
+      return potentialSlug;
+    }
+  }
+  return null;
+}
+async function resolveTenantContext(context, lookupFn) {
+  if (context.subdomain) {
+    const tenant = await lookupFn({ subdomain: context.subdomain });
+    if (tenant) {
+      return {
+        tenantId: tenant.id,
+        tenantSlug: tenant.slug,
+        source: "subdomain"
+      };
+    }
+  }
+  if (context.routeSlug) {
+    const tenant = await lookupFn({ slug: context.routeSlug });
+    if (tenant) {
+      return {
+        tenantId: tenant.id,
+        tenantSlug: tenant.slug,
+        source: "route"
+      };
+    }
+  }
+  if (context.tenantId) {
+    const tenant = await lookupFn({ id: context.tenantId });
+    if (tenant) {
+      return {
+        tenantId: tenant.id,
+        tenantSlug: tenant.slug,
+        source: "explicit"
+      };
+    }
+  }
+  throw new TenantContextError(
+    "Unable to resolve tenant context from request"
+  );
+}
+function createTenantVerificationMiddleware(lookupFn, baseDomain) {
+  return async function verifyTenantAccess(user, request) {
+    const subdomain = extractSubdomain(request.hostname, baseDomain);
+    const routeSlug = extractTenantFromRoute(request.path);
+    const context = {
+      subdomain: subdomain ?? void 0,
+      routeSlug: routeSlug ?? void 0,
+      tenantId: request.tenantId
+    };
+    const resolvedTenant = await resolveTenantContext(context, lookupFn);
+    verifyUserTenantAccess(user, resolvedTenant.tenantId);
+    return resolvedTenant;
+  };
+}
+
+// src/auth/RouteProtection.ts
+var UnauthenticatedError = class extends ErrorWithCode {
+  constructor(message = "Authentication required") {
+    super(message, "UNAUTHENTICATED", 401);
+    this.name = "UnauthenticatedError";
+  }
+};
+var InsufficientRoleError = class extends ErrorWithCode {
+  constructor(userRole, requiredRole) {
+    super(
+      `Insufficient permissions: requires ${requiredRole} role`,
+      "INSUFFICIENT_ROLE",
+      403
+    );
+    this.name = "InsufficientRoleError";
+    this.userRole = userRole;
+    this.requiredRole = requiredRole;
+  }
+};
+var ROLE_HIERARCHY = {
+  admin: 3,
+  staff: 2,
+  client: 1
+};
+function hasPermission(userRole, requiredRole) {
+  const userLevel = ROLE_HIERARCHY[userRole] ?? 0;
+  const requiredLevel = ROLE_HIERARCHY[requiredRole] ?? 0;
+  return userLevel >= requiredLevel;
+}
+function requireRole(userRole, requiredRole) {
+  if (!hasPermission(userRole, requiredRole)) {
+    throw new InsufficientRoleError(userRole, requiredRole);
+  }
+}
+function requireAuth(context) {
+  if (!context || !context.userId) {
+    throw new UnauthenticatedError();
+  }
+  return context;
+}
+function requireAuthWithRole(context, requiredRole) {
+  const authContext = requireAuth(context);
+  requireRole(authContext.role, requiredRole);
+  return authContext;
+}
+function checkAnyPermission(userRole, requiredRoles) {
+  for (const role of requiredRoles) {
+    if (hasPermission(userRole, role)) {
+      return { allowed: true };
+    }
+  }
+  return {
+    allowed: false,
+    reason: `Requires one of: ${requiredRoles.join(", ")}`
+  };
+}
+function getRoleLevel(role) {
+  return ROLE_HIERARCHY[role] ?? 0;
+}
+function getRolesWithPermission(minimumRole) {
+  const minimumLevel = ROLE_HIERARCHY[minimumRole] ?? 0;
+  return Object.entries(ROLE_HIERARCHY).filter(([, level]) => level >= minimumLevel).map(([role]) => role);
+}
 
 // src/bookings/types.ts
 var VALID_STATUS_TRANSITIONS = {
@@ -1335,6 +1922,987 @@ var AvailabilityService = class {
     return !overlappingBooking;
   }
 };
+
+// src/services/ServiceRepository.ts
+var serviceSelect = {
+  id: true,
+  tenantId: true,
+  name: true,
+  description: true,
+  durationMinutes: true,
+  price: true,
+  category: true,
+  color: true,
+  isActive: true,
+  requiresDeposit: true,
+  depositAmount: true,
+  createdAt: true,
+  updatedAt: true
+};
+var ServiceRepository = class {
+  constructor(prisma) {
+    this.prisma = prisma;
+  }
+  /**
+   * Find a service by ID
+   * @param id - Service UUID
+   * @returns Service or null if not found
+   */
+  async findById(id) {
+    const service = await this.prisma.service.findUnique({
+      where: { id },
+      select: serviceSelect
+    });
+    return service;
+  }
+  /**
+   * Find all services for a tenant
+   * @param tenantId - Tenant UUID
+   * @returns Array of services
+   */
+  async findByTenant(tenantId) {
+    const services = await this.prisma.service.findMany({
+      where: { tenantId },
+      select: serviceSelect,
+      orderBy: [{ category: "asc" }, { name: "asc" }]
+    });
+    return services;
+  }
+  /**
+   * Find services by category for a tenant
+   * @param tenantId - Tenant UUID
+   * @param category - Service category
+   * @returns Array of services in the category
+   */
+  async findByCategory(tenantId, category) {
+    const services = await this.prisma.service.findMany({
+      where: { tenantId, category },
+      select: serviceSelect,
+      orderBy: { name: "asc" }
+    });
+    return services;
+  }
+  /**
+   * Find active services for a tenant, sorted by category then name
+   * Used for booking service selection
+   * @param tenantId - Tenant UUID
+   * @returns Array of active services sorted by category and name
+   */
+  async findActive(tenantId) {
+    const services = await this.prisma.service.findMany({
+      where: { tenantId, isActive: true },
+      select: serviceSelect,
+      orderBy: [{ category: "asc" }, { name: "asc" }]
+    });
+    return services;
+  }
+  /**
+   * Create a new service
+   * @param data - Service creation input
+   * @returns Created service
+   */
+  async create(data) {
+    const service = await this.prisma.service.create({
+      data: {
+        tenantId: data.tenantId,
+        name: data.name,
+        description: data.description,
+        durationMinutes: data.durationMinutes,
+        price: data.price,
+        category: data.category ?? "general",
+        color: data.color ?? "#0ea5e9",
+        requiresDeposit: data.requiresDeposit ?? false,
+        depositAmount: data.depositAmount ?? 0
+      },
+      select: serviceSelect
+    });
+    return service;
+  }
+  /**
+   * Update an existing service
+   * @param id - Service UUID
+   * @param data - Fields to update
+   * @returns Updated service
+   */
+  async update(id, data) {
+    const service = await this.prisma.service.update({
+      where: { id },
+      data,
+      select: serviceSelect
+    });
+    return service;
+  }
+  /**
+   * Delete a service
+   * @param id - Service UUID
+   */
+  async delete(id) {
+    await this.prisma.service.delete({
+      where: { id }
+    });
+  }
+};
+
+// src/services/ServiceService.ts
+var ServiceService = class {
+  constructor(deps) {
+    this.serviceRepo = deps.serviceRepo;
+    this.prisma = deps.prisma;
+  }
+  /**
+   * Validate service creation input
+   * @throws ValidationError if validation fails
+   */
+  validateCreateInput(input) {
+    if (!input.name || input.name.trim().length === 0) {
+      throw new ValidationError("Service name is required", "name");
+    }
+    if (input.durationMinutes === void 0 || input.durationMinutes === null) {
+      throw new ValidationError("Service duration is required", "durationMinutes");
+    }
+    if (input.durationMinutes <= 0) {
+      throw new ValidationError("Service duration must be positive", "durationMinutes");
+    }
+    if (input.price === void 0 || input.price === null) {
+      throw new ValidationError("Service price is required", "price");
+    }
+    if (input.price < 0) {
+      throw new ValidationError("Service price cannot be negative", "price");
+    }
+    if (input.depositAmount !== void 0 && input.depositAmount < 0) {
+      throw new ValidationError("Deposit amount cannot be negative", "depositAmount");
+    }
+  }
+  /**
+   * Validate service update input
+   * @throws ValidationError if validation fails
+   */
+  validateUpdateInput(input) {
+    if (input.name !== void 0 && input.name.trim().length === 0) {
+      throw new ValidationError("Service name cannot be empty", "name");
+    }
+    if (input.durationMinutes !== void 0 && input.durationMinutes <= 0) {
+      throw new ValidationError("Service duration must be positive", "durationMinutes");
+    }
+    if (input.price !== void 0 && input.price < 0) {
+      throw new ValidationError("Service price cannot be negative", "price");
+    }
+    if (input.depositAmount !== void 0 && input.depositAmount < 0) {
+      throw new ValidationError("Deposit amount cannot be negative", "depositAmount");
+    }
+  }
+  /**
+   * Check if service has future confirmed bookings
+   * @param serviceId - Service UUID
+   * @returns true if service has future confirmed bookings
+   */
+  async hasFutureConfirmedBookings(serviceId) {
+    const count = await this.prisma.booking.count({
+      where: {
+        serviceId,
+        status: "confirmed",
+        startTime: { gt: /* @__PURE__ */ new Date() }
+      }
+    });
+    return count > 0;
+  }
+  /**
+   * Create a new service with validation
+   * 
+   * @param input - Service creation input
+   * @returns Created service
+   * @throws ValidationError if required fields are missing or invalid
+   */
+  async createService(input) {
+    this.validateCreateInput(input);
+    return this.serviceRepo.create({
+      ...input,
+      name: input.name.trim()
+    });
+  }
+  /**
+   * Update an existing service
+   * 
+   * Prevents deactivation if service has future confirmed bookings.
+   * 
+   * @param serviceId - Service UUID
+   * @param input - Fields to update
+   * @returns Updated service
+   * @throws NotFoundError if service doesn't exist
+   * @throws ValidationError if input is invalid
+   * @throws ConflictError if trying to deactivate with future bookings
+   */
+  async updateService(serviceId, input) {
+    const existing = await this.serviceRepo.findById(serviceId);
+    if (!existing) {
+      throw new NotFoundError("Service", serviceId);
+    }
+    this.validateUpdateInput(input);
+    if (input.isActive === false && existing.isActive) {
+      const hasFutureBookings = await this.hasFutureConfirmedBookings(serviceId);
+      if (hasFutureBookings) {
+        throw new ConflictError(
+          "Cannot deactivate service with future confirmed bookings"
+        );
+      }
+    }
+    const updateData = { ...input };
+    if (updateData.name) {
+      updateData.name = updateData.name.trim();
+    }
+    return this.serviceRepo.update(serviceId, updateData);
+  }
+  /**
+   * Get a service by ID
+   * 
+   * @param serviceId - Service UUID
+   * @returns Service
+   * @throws NotFoundError if service doesn't exist
+   */
+  async getServiceById(serviceId) {
+    const service = await this.serviceRepo.findById(serviceId);
+    if (!service) {
+      throw new NotFoundError("Service", serviceId);
+    }
+    return service;
+  }
+  /**
+   * List all services for a tenant
+   * 
+   * @param tenantId - Tenant UUID
+   * @returns Array of services
+   */
+  async listServices(tenantId) {
+    return this.serviceRepo.findByTenant(tenantId);
+  }
+  /**
+   * List active services for booking purposes
+   * 
+   * Returns only active services sorted by category then name.
+   * 
+   * @param tenantId - Tenant UUID
+   * @returns Array of active services sorted by category and name
+   */
+  async listActiveServices(tenantId) {
+    return this.serviceRepo.findActive(tenantId);
+  }
+  /**
+   * List services by category
+   * 
+   * @param tenantId - Tenant UUID
+   * @param category - Service category
+   * @returns Array of services in the category
+   */
+  async listServicesByCategory(tenantId, category) {
+    return this.serviceRepo.findByCategory(tenantId, category);
+  }
+  /**
+   * Deactivate a service
+   * 
+   * Convenience method for deactivating a service.
+   * 
+   * @param serviceId - Service UUID
+   * @returns Updated service
+   * @throws NotFoundError if service doesn't exist
+   * @throws ConflictError if service has future confirmed bookings
+   */
+  async deactivateService(serviceId) {
+    return this.updateService(serviceId, { isActive: false });
+  }
+  /**
+   * Activate a service
+   * 
+   * @param serviceId - Service UUID
+   * @returns Updated service
+   * @throws NotFoundError if service doesn't exist
+   */
+  async activateService(serviceId) {
+    return this.updateService(serviceId, { isActive: true });
+  }
+  /**
+   * Delete a service
+   * 
+   * @param serviceId - Service UUID
+   * @throws NotFoundError if service doesn't exist
+   * @throws ConflictError if service has any bookings
+   */
+  async deleteService(serviceId) {
+    const existing = await this.serviceRepo.findById(serviceId);
+    if (!existing) {
+      throw new NotFoundError("Service", serviceId);
+    }
+    const bookingCount = await this.prisma.booking.count({
+      where: { serviceId }
+    });
+    if (bookingCount > 0) {
+      throw new ConflictError(
+        "Cannot delete service with existing bookings. Consider deactivating instead."
+      );
+    }
+    await this.serviceRepo.delete(serviceId);
+  }
+};
+
+// src/staff/StaffRepository.ts
+var staffSelect = {
+  id: true,
+  tenantId: true,
+  userId: true,
+  name: true,
+  email: true,
+  phone: true,
+  specialties: true,
+  commissionRate: true,
+  workingHours: true,
+  isActive: true,
+  createdAt: true,
+  updatedAt: true
+};
+function transformStaff(raw) {
+  return {
+    ...raw,
+    commissionRate: raw.commissionRate,
+    workingHours: raw.workingHours ?? {}
+  };
+}
+var StaffRepository = class {
+  constructor(prisma) {
+    this.prisma = prisma;
+  }
+  /**
+   * Find a staff member by ID
+   * @param id - Staff UUID
+   * @returns Staff or null if not found
+   */
+  async findById(id) {
+    const staff = await this.prisma.staff.findUnique({
+      where: { id },
+      select: staffSelect
+    });
+    if (!staff) return null;
+    return transformStaff(staff);
+  }
+  /**
+   * Find all staff members for a tenant
+   * @param tenantId - Tenant UUID
+   * @returns Array of staff members
+   */
+  async findByTenant(tenantId) {
+    const staffList = await this.prisma.staff.findMany({
+      where: { tenantId },
+      select: staffSelect,
+      orderBy: { name: "asc" }
+    });
+    return staffList.map(transformStaff);
+  }
+  /**
+   * Find a staff member by email within a tenant
+   * @param tenantId - Tenant UUID
+   * @param email - Staff email
+   * @returns Staff or null if not found
+   */
+  async findByEmail(tenantId, email) {
+    const staff = await this.prisma.staff.findUnique({
+      where: {
+        tenantId_email: { tenantId, email }
+      },
+      select: staffSelect
+    });
+    if (!staff) return null;
+    return transformStaff(staff);
+  }
+  /**
+   * Find active staff members for a tenant
+   * @param tenantId - Tenant UUID
+   * @returns Array of active staff members
+   */
+  async findActive(tenantId) {
+    const staffList = await this.prisma.staff.findMany({
+      where: { tenantId, isActive: true },
+      select: staffSelect,
+      orderBy: { name: "asc" }
+    });
+    return staffList.map(transformStaff);
+  }
+  /**
+   * Create a new staff member
+   * @param data - Staff creation input
+   * @returns Created staff member
+   */
+  async create(data) {
+    const staff = await this.prisma.staff.create({
+      data: {
+        tenantId: data.tenantId,
+        userId: data.userId,
+        name: data.name,
+        email: data.email,
+        phone: data.phone,
+        specialties: data.specialties ?? [],
+        commissionRate: data.commissionRate ?? 0,
+        workingHours: data.workingHours ?? {}
+      },
+      select: staffSelect
+    });
+    return transformStaff(staff);
+  }
+  /**
+   * Update an existing staff member
+   * @param id - Staff UUID
+   * @param data - Fields to update
+   * @returns Updated staff member
+   */
+  async update(id, data) {
+    const updateData = {};
+    if (data.userId !== void 0) updateData.userId = data.userId;
+    if (data.name !== void 0) updateData.name = data.name;
+    if (data.email !== void 0) updateData.email = data.email;
+    if (data.phone !== void 0) updateData.phone = data.phone;
+    if (data.specialties !== void 0) updateData.specialties = data.specialties;
+    if (data.commissionRate !== void 0) updateData.commissionRate = data.commissionRate;
+    if (data.workingHours !== void 0) updateData.workingHours = data.workingHours;
+    if (data.isActive !== void 0) updateData.isActive = data.isActive;
+    const staff = await this.prisma.staff.update({
+      where: { id },
+      data: updateData,
+      select: staffSelect
+    });
+    return transformStaff(staff);
+  }
+  /**
+   * Delete a staff member
+   * @param id - Staff UUID
+   */
+  async delete(id) {
+    await this.prisma.staff.delete({
+      where: { id }
+    });
+  }
+};
+
+// src/staff/StaffService.ts
+function parseTimeToMinutes2(time) {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+function rangesOverlap(start1, end1, start2, end2) {
+  return start1 < end2 && start2 < end1;
+}
+var StaffService = class {
+  constructor(deps) {
+    this.staffRepo = deps.staffRepo;
+    this.prisma = deps.prisma;
+  }
+  /**
+   * Validate time format "HH:MM"
+   * @param time - Time string to validate
+   * @returns true if valid
+   */
+  isValidTimeFormat(time) {
+    const regex = /^([01]\d|2[0-3]):[0-5]\d$/;
+    return regex.test(time);
+  }
+  /**
+   * Validate a single day schedule
+   * @param schedule - Day schedule to validate
+   * @param dayOfWeek - Day number for error messages
+   * @throws ValidationError if schedule is invalid
+   */
+  validateDaySchedule(schedule, dayOfWeek) {
+    if (!this.isValidTimeFormat(schedule.start)) {
+      throw new ValidationError(
+        `Invalid start time format for day ${dayOfWeek}: ${schedule.start}. Expected HH:MM format.`,
+        "workingHours"
+      );
+    }
+    if (!this.isValidTimeFormat(schedule.end)) {
+      throw new ValidationError(
+        `Invalid end time format for day ${dayOfWeek}: ${schedule.end}. Expected HH:MM format.`,
+        "workingHours"
+      );
+    }
+    const startMinutes = parseTimeToMinutes2(schedule.start);
+    const endMinutes = parseTimeToMinutes2(schedule.end);
+    if (startMinutes >= endMinutes) {
+      throw new ValidationError(
+        `Working hours start time must be before end time for day ${dayOfWeek}`,
+        "workingHours"
+      );
+    }
+    if (schedule.breaks && schedule.breaks.length > 0) {
+      this.validateBreaks(schedule.breaks, startMinutes, endMinutes, dayOfWeek);
+    }
+  }
+  /**
+   * Validate breaks within a day schedule
+   * @param breaks - Array of breaks to validate
+   * @param dayStart - Day start time in minutes
+   * @param dayEnd - Day end time in minutes
+   * @param dayOfWeek - Day number for error messages
+   * @throws ValidationError if breaks are invalid or overlap
+   */
+  validateBreaks(breaks, dayStart, dayEnd, dayOfWeek) {
+    const breakRanges = [];
+    for (const brk of breaks) {
+      if (!this.isValidTimeFormat(brk.start)) {
+        throw new ValidationError(
+          `Invalid break start time format for day ${dayOfWeek}: ${brk.start}. Expected HH:MM format.`,
+          "workingHours"
+        );
+      }
+      if (!this.isValidTimeFormat(brk.end)) {
+        throw new ValidationError(
+          `Invalid break end time format for day ${dayOfWeek}: ${brk.end}. Expected HH:MM format.`,
+          "workingHours"
+        );
+      }
+      const breakStart = parseTimeToMinutes2(brk.start);
+      const breakEnd = parseTimeToMinutes2(brk.end);
+      if (breakStart >= breakEnd) {
+        throw new ValidationError(
+          `Break start time must be before end time for day ${dayOfWeek}`,
+          "workingHours"
+        );
+      }
+      if (breakStart < dayStart || breakEnd > dayEnd) {
+        throw new ValidationError(
+          `Break must be within working hours for day ${dayOfWeek}`,
+          "workingHours"
+        );
+      }
+      for (const existing of breakRanges) {
+        if (rangesOverlap(breakStart, breakEnd, existing.start, existing.end)) {
+          throw new ValidationError(
+            `Breaks overlap within day ${dayOfWeek}`,
+            "workingHours"
+          );
+        }
+      }
+      breakRanges.push({ start: breakStart, end: breakEnd });
+    }
+  }
+  /**
+   * Validate working hours structure and check for overlaps
+   * @param workingHours - Working hours to validate
+   * @throws ValidationError if working hours are invalid or have overlapping ranges
+   */
+  validateWorkingHours(workingHours) {
+    for (const [dayStr, schedule] of Object.entries(workingHours)) {
+      const dayOfWeek = parseInt(dayStr, 10);
+      if (isNaN(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6) {
+        throw new ValidationError(
+          `Invalid day of week: ${dayStr}. Must be 0-6 (Sunday-Saturday).`,
+          "workingHours"
+        );
+      }
+      if (schedule === null) {
+        continue;
+      }
+      this.validateDaySchedule(schedule, dayOfWeek);
+    }
+  }
+  /**
+   * Validate staff creation input
+   * @throws ValidationError if validation fails
+   */
+  validateCreateInput(input) {
+    if (!input.name || input.name.trim().length === 0) {
+      throw new ValidationError("Staff name is required", "name");
+    }
+    if (!input.email || input.email.trim().length === 0) {
+      throw new ValidationError("Staff email is required", "email");
+    }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(input.email)) {
+      throw new ValidationError("Invalid email format", "email");
+    }
+    if (input.commissionRate !== void 0) {
+      if (input.commissionRate < 0 || input.commissionRate > 100) {
+        throw new ValidationError(
+          "Commission rate must be between 0 and 100",
+          "commissionRate"
+        );
+      }
+    }
+    if (input.workingHours) {
+      this.validateWorkingHours(input.workingHours);
+    }
+  }
+  /**
+   * Validate staff update input
+   * @throws ValidationError if validation fails
+   */
+  validateUpdateInput(input) {
+    if (input.name !== void 0 && input.name.trim().length === 0) {
+      throw new ValidationError("Staff name cannot be empty", "name");
+    }
+    if (input.email !== void 0) {
+      if (input.email.trim().length === 0) {
+        throw new ValidationError("Staff email cannot be empty", "email");
+      }
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(input.email)) {
+        throw new ValidationError("Invalid email format", "email");
+      }
+    }
+    if (input.commissionRate !== void 0) {
+      if (input.commissionRate < 0 || input.commissionRate > 100) {
+        throw new ValidationError(
+          "Commission rate must be between 0 and 100",
+          "commissionRate"
+        );
+      }
+    }
+    if (input.workingHours) {
+      this.validateWorkingHours(input.workingHours);
+    }
+  }
+  /**
+   * Create a new staff member with validation
+   * 
+   * @param input - Staff creation input
+   * @returns Created staff member
+   * @throws ValidationError if required fields are missing or invalid
+   * @throws ConflictError if email already exists for tenant
+   */
+  async createStaff(input) {
+    this.validateCreateInput(input);
+    const existing = await this.staffRepo.findByEmail(
+      input.tenantId,
+      input.email.trim().toLowerCase()
+    );
+    if (existing) {
+      throw new ConflictError(
+        `Staff member with email ${input.email} already exists for this tenant`
+      );
+    }
+    return this.staffRepo.create({
+      ...input,
+      name: input.name.trim(),
+      email: input.email.trim().toLowerCase()
+    });
+  }
+  /**
+   * Update an existing staff member
+   * 
+   * @param staffId - Staff UUID
+   * @param input - Fields to update
+   * @returns Updated staff member
+   * @throws NotFoundError if staff doesn't exist
+   * @throws ValidationError if input is invalid
+   * @throws ConflictError if email already exists for another staff in tenant
+   */
+  async updateStaff(staffId, input) {
+    const existing = await this.staffRepo.findById(staffId);
+    if (!existing) {
+      throw new NotFoundError("Staff", staffId);
+    }
+    this.validateUpdateInput(input);
+    if (input.email && input.email.toLowerCase() !== existing.email.toLowerCase()) {
+      const emailExists = await this.staffRepo.findByEmail(
+        existing.tenantId,
+        input.email.trim().toLowerCase()
+      );
+      if (emailExists) {
+        throw new ConflictError(
+          `Staff member with email ${input.email} already exists for this tenant`
+        );
+      }
+    }
+    const updateData = { ...input };
+    if (updateData.name) {
+      updateData.name = updateData.name.trim();
+    }
+    if (updateData.email) {
+      updateData.email = updateData.email.trim().toLowerCase();
+    }
+    return this.staffRepo.update(staffId, updateData);
+  }
+  /**
+   * Get a staff member by ID
+   * 
+   * @param staffId - Staff UUID
+   * @returns Staff member
+   * @throws NotFoundError if staff doesn't exist
+   */
+  async getStaffById(staffId) {
+    const staff = await this.staffRepo.findById(staffId);
+    if (!staff) {
+      throw new NotFoundError("Staff", staffId);
+    }
+    return staff;
+  }
+  /**
+   * List all staff members for a tenant
+   * 
+   * @param tenantId - Tenant UUID
+   * @returns Array of staff members
+   */
+  async listStaff(tenantId) {
+    return this.staffRepo.findByTenant(tenantId);
+  }
+  /**
+   * List active staff members for a tenant
+   * 
+   * @param tenantId - Tenant UUID
+   * @returns Array of active staff members
+   */
+  async listActiveStaff(tenantId) {
+    return this.staffRepo.findActive(tenantId);
+  }
+  /**
+   * Deactivate a staff member
+   * 
+   * @param staffId - Staff UUID
+   * @returns Updated staff member
+   * @throws NotFoundError if staff doesn't exist
+   */
+  async deactivateStaff(staffId) {
+    return this.updateStaff(staffId, { isActive: false });
+  }
+  /**
+   * Activate a staff member
+   * 
+   * @param staffId - Staff UUID
+   * @returns Updated staff member
+   * @throws NotFoundError if staff doesn't exist
+   */
+  async activateStaff(staffId) {
+    return this.updateStaff(staffId, { isActive: true });
+  }
+  /**
+   * Delete a staff member
+   * 
+   * @param staffId - Staff UUID
+   * @throws NotFoundError if staff doesn't exist
+   * @throws ConflictError if staff has any bookings
+   */
+  async deleteStaff(staffId) {
+    const existing = await this.staffRepo.findById(staffId);
+    if (!existing) {
+      throw new NotFoundError("Staff", staffId);
+    }
+    const bookingCount = await this.prisma.booking.count({
+      where: { staffId }
+    });
+    if (bookingCount > 0) {
+      throw new ConflictError(
+        "Cannot delete staff member with existing bookings. Consider deactivating instead."
+      );
+    }
+    await this.staffRepo.delete(staffId);
+  }
+};
+
+// src/tenants/TenantRepository.ts
+var tenantSelect = {
+  id: true,
+  slug: true,
+  businessName: true,
+  subdomain: true,
+  isActive: true,
+  settings: true,
+  aiConfig: true,
+  aiCredits: true,
+  createdAt: true,
+  updatedAt: true
+};
+var TenantRepository = class {
+  constructor(prisma) {
+    this.prisma = prisma;
+  }
+  /**
+   * Find a tenant by ID
+   * @param id - Tenant UUID
+   * @returns Tenant or null if not found
+   */
+  async findById(id) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: tenantSelect
+    });
+    return tenant;
+  }
+  /**
+   * Find a tenant by slug
+   * @param slug - Unique tenant slug
+   * @returns Tenant or null if not found
+   */
+  async findBySlug(slug) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { slug },
+      select: tenantSelect
+    });
+    return tenant;
+  }
+  /**
+   * Find a tenant by subdomain
+   * @param subdomain - Unique tenant subdomain
+   * @returns Tenant or null if not found
+   */
+  async findBySubdomain(subdomain) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { subdomain },
+      select: tenantSelect
+    });
+    return tenant;
+  }
+  /**
+   * Create a new tenant
+   * @param data - Tenant creation input
+   * @returns Created tenant
+   */
+  async create(data) {
+    const tenant = await this.prisma.tenant.create({
+      data: {
+        slug: data.slug,
+        businessName: data.businessName,
+        subdomain: data.subdomain,
+        settings: data.settings ?? {},
+        aiConfig: data.aiConfig ?? {}
+      },
+      select: tenantSelect
+    });
+    return tenant;
+  }
+  /**
+   * Update an existing tenant
+   * @param id - Tenant UUID
+   * @param data - Fields to update
+   * @returns Updated tenant
+   */
+  async update(id, data) {
+    const tenant = await this.prisma.tenant.update({
+      where: { id },
+      data,
+      select: tenantSelect
+    });
+    return tenant;
+  }
+};
+
+// src/tenants/TenantService.ts
+var TenantService = class {
+  constructor(deps) {
+    this.tenantRepo = deps.tenantRepo;
+  }
+  /**
+   * Resolve tenant from request context (subdomain or slug)
+   * 
+   * Priority: subdomain > slug
+   * 
+   * @param context - Request context containing subdomain or slug
+   * @returns Resolved tenant or null if not found
+   */
+  async resolveTenant(context) {
+    if (context.subdomain) {
+      const tenant = await this.tenantRepo.findBySubdomain(context.subdomain);
+      if (tenant) {
+        return tenant;
+      }
+    }
+    if (context.slug) {
+      const tenant = await this.tenantRepo.findBySlug(context.slug);
+      if (tenant) {
+        return tenant;
+      }
+    }
+    return null;
+  }
+  /**
+   * Get tenant by ID
+   * 
+   * @param id - Tenant UUID
+   * @returns Tenant
+   * @throws NotFoundError if tenant doesn't exist
+   */
+  async getTenantById(id) {
+    const tenant = await this.tenantRepo.findById(id);
+    if (!tenant) {
+      throw new NotFoundError("Tenant", id);
+    }
+    return tenant;
+  }
+  /**
+   * Activate a tenant
+   * 
+   * @param tenantId - Tenant UUID
+   * @returns Updated tenant
+   * @throws NotFoundError if tenant doesn't exist
+   */
+  async activateTenant(tenantId) {
+    const existing = await this.tenantRepo.findById(tenantId);
+    if (!existing) {
+      throw new NotFoundError("Tenant", tenantId);
+    }
+    if (existing.isActive) {
+      return existing;
+    }
+    return this.tenantRepo.update(tenantId, { isActive: true });
+  }
+  /**
+   * Deactivate a tenant
+   * 
+   * Deactivated tenants cannot create new bookings but existing
+   * data remains queryable.
+   * 
+   * @param tenantId - Tenant UUID
+   * @returns Updated tenant
+   * @throws NotFoundError if tenant doesn't exist
+   */
+  async deactivateTenant(tenantId) {
+    const existing = await this.tenantRepo.findById(tenantId);
+    if (!existing) {
+      throw new NotFoundError("Tenant", tenantId);
+    }
+    if (!existing.isActive) {
+      return existing;
+    }
+    return this.tenantRepo.update(tenantId, { isActive: false });
+  }
+  /**
+   * Check if a tenant is active
+   * 
+   * @param tenantId - Tenant UUID
+   * @returns true if tenant is active
+   * @throws NotFoundError if tenant doesn't exist
+   */
+  async isTenantActive(tenantId) {
+    const tenant = await this.getTenantById(tenantId);
+    return tenant.isActive;
+  }
+  /**
+   * Ensure tenant is active, throwing if not
+   * 
+   * Use this before operations that require an active tenant
+   * (e.g., creating bookings)
+   * 
+   * @param tenantId - Tenant UUID
+   * @throws NotFoundError if tenant doesn't exist
+   * @throws TenantInactiveError if tenant is deactivated
+   */
+  async ensureTenantActive(tenantId) {
+    const tenant = await this.getTenantById(tenantId);
+    if (!tenant.isActive) {
+      throw new TenantInactiveError(tenantId);
+    }
+    return tenant;
+  }
+  /**
+   * Update tenant settings
+   * 
+   * @param tenantId - Tenant UUID
+   * @param data - Fields to update
+   * @returns Updated tenant
+   * @throws NotFoundError if tenant doesn't exist
+   */
+  async updateTenant(tenantId, data) {
+    const existing = await this.tenantRepo.findById(tenantId);
+    if (!existing) {
+      throw new NotFoundError("Tenant", tenantId);
+    }
+    return this.tenantRepo.update(tenantId, data);
+  }
+};
 export {
   AuthError,
   AuthRepository,
@@ -1345,11 +2913,37 @@ export {
   BookingService,
   ConflictError,
   ErrorWithCode,
+  InsufficientRoleError,
+  JwtValidationError,
+  JwtValidator,
   NotFoundError,
+  ServiceRepository,
+  ServiceService,
+  StaffRepository,
+  StaffService,
+  TenantAccessDeniedError,
+  TenantContextError,
   TenantInactiveError,
+  TenantRepository,
+  TenantService,
+  UnauthenticatedError,
   UserRepository,
   UserService,
   VALID_STATUS_TRANSITIONS,
-  ValidationError
+  ValidationError,
+  checkAnyPermission,
+  createTenantVerificationMiddleware,
+  extractSubdomain,
+  extractTenantFromRoute,
+  getRoleLevel,
+  getRolesWithPermission,
+  hasPermission,
+  requireAuth,
+  requireAuthWithRole,
+  requireRole,
+  resolveTenantContext,
+  sanitizeSession,
+  userBelongsToTenant,
+  verifyUserTenantAccess
 };
 //# sourceMappingURL=index.mjs.map

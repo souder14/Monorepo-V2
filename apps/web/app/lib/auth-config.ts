@@ -153,6 +153,28 @@ export const authOptions: NextAuthOptions = {
     async session({ session, token }) {
       // Include complete user/tenant/role data in session
       if (token) {
+        // Runtime validation to ensure critical properties exist
+        // This prevents malformed AuthUser objects if token state is compromised
+        if (
+          !token.id ||
+          !token.email ||
+          !token.role ||
+          !token.tenantId ||
+          !token.tenantSlug ||
+          !token.tenantName
+        ) {
+          console.error('Session validation failed: Token missing required properties', {
+            id: token.id,
+            hasEmail: !!token.email,
+            hasRole: !!token.role,
+            hasTenantId: !!token.tenantId,
+            hasTenantSlug: !!token.tenantSlug,
+            hasTenantName: !!token.tenantName,
+          });
+          // Do not populate session.user with incomplete data
+          return session;
+        }
+
         session.user = {
           id: token.id,
           email: token.email,

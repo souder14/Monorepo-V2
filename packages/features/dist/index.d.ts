@@ -1,9 +1,12 @@
 export { BookingError, ConflictError, ErrorWithCode, NotFoundError, TenantInactiveError, ValidationError } from './shared/errors.js';
 export { BaseRepository, IEventEmitter, ServiceContext, TenantScopedRepository } from './shared/types.js';
-export { AuthError, AuthRepository, AuthService, AuthUser, CreateAuthUserInput, CreateOAuthAccountInput, CreateUserWithAuthInput, IAuthRepository, IAuthService, OAuthAccount, OAuthProfile, ResetToken, UserWithAuth } from './auth/index.js';
+export { AuthError, AuthRepository, AuthService, AuthUser, AuthenticatedContext, CreateAuthUserInput, CreateOAuthAccountInput, CreateUserWithAuthInput, IAuthRepository, IAuthService, InsufficientRoleError, JwtPayload, JwtValidationError, JwtValidationResult, JwtValidator, OAuthAccount, OAuthProfile, PermissionCheckResult, ResetToken, ResolvedTenantContext, TenantAccessDeniedError, TenantContextError, TenantLookupFn, TenantResolutionContext, UnauthenticatedError, UserWithAuth, checkAnyPermission, createTenantVerificationMiddleware, extractSubdomain, extractTenantFromRoute, getRoleLevel, getRolesWithPermission, hasPermission, requireAuth, requireAuthWithRole, requireRole, resolveTenantContext, sanitizeSession, userBelongsToTenant, verifyUserTenantAccess } from './auth/index.js';
 export { Booking, BookingEvent, BookingEventType, BookingFilter, BookingRepository, BookingService, BookingServiceDeps, BookingStatus, CreateBookingInput, IBookingRepository, IBookingService, UpdateBookingInput, VALID_STATUS_TRANSITIONS } from './bookings/index.js';
 export { C as CreateUserInput, I as IUserRepository, b as JsonArray, a as JsonObject, J as JsonValue, d as UpdateUserInput, c as User, U as UserRole } from './types-Cq-gi9Kz.js';
 export { UserRepository, UserService, UserServiceDeps } from './users/index.js';
 export { AvailabilityQuery, AvailabilityService, IAvailabilityService, TimeSlot } from './availability/index.js';
+export { CreateServiceInput, IServiceRepository, Service, ServiceFilter, ServiceRepository, ServiceService, ServiceServiceDeps, UpdateServiceInput } from './services/index.js';
+export { Break, CreateStaffInput, DaySchedule, IStaffRepository, Staff, StaffFilter, StaffRepository, StaffService, StaffServiceDeps, UpdateStaffInput, WorkingHours } from './staff/index.js';
+export { CreateTenantInput, ITenantRepository, Tenant, TenantRepository, TenantService, TenantServiceDeps, UpdateTenantInput } from './tenants/index.js';
 import '@prisma/client';
 import '@prisma/client/runtime/library';

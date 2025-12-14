@@ -8,7 +8,7 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import type { PrismaClient } from '@prisma/client';
-import { ServiceRepository, ServiceService } from '@avabooking/features/services';
+import { ServiceRepository, ServiceService } from '@avabooking/features';
 import { mapToTRPCError } from '../errorMapper';
 import { protectedTenantProcedure, router, tenantProcedure } from '../trpc';
 

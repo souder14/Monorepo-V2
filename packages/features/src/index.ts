@@ -13,3 +13,19 @@ export * from './auth';
 export * from './bookings';
 export * from './users';
 export * from './availability';
+export * from './services';
+export * from './staff';
+
+// Re-export tenants with explicit names to avoid conflicts with auth
+export {
+  TenantRepository,
+  TenantService,
+} from './tenants';
+export type {
+  TenantServiceDeps,
+  Tenant,
+  CreateTenantInput,
+  UpdateTenantInput,
+  ITenantRepository,
+} from './tenants';
+// Note: TenantResolutionContext is exported from auth module

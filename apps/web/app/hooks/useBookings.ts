@@ -72,7 +72,7 @@ export function useBookings(tenantId: string, options: UseBookingsOptions = {}) 
   };
 
   const getBookingById = (id: string) => {
-    return bookingsQuery.data?.find((booking) => booking.id === id);
+    return bookingsQuery.data?.find((booking: { id: string }) => booking.id === id);
   };
 
   return {

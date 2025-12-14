@@ -7,7 +7,7 @@
 
 import { z } from 'zod';
 import type { PrismaClient } from '@prisma/client';
-import { AvailabilityService } from '@avabooking/features/availability';
+import { AvailabilityService } from '@avabooking/features';
 import { mapToTRPCError } from '../errorMapper';
 import { router, tenantProcedure } from '../trpc';
 

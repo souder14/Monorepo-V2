@@ -13,7 +13,7 @@ import {
   NotFoundError,
   TenantInactiveError,
   ValidationError,
-} from '@avabooking/features/shared/errors';
+} from '@avabooking/features';
 
 const STATUS_TO_TRPC_CODE: Record<number, TRPC_ERROR_CODE_KEY> = {
   400: 'BAD_REQUEST',

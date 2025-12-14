@@ -327,7 +327,7 @@ export class AuthRepository implements IAuthRepository {
    * @returns True if successful, false if token invalid/expired
    */
   async performPasswordReset(token: string, passwordHash: string): Promise<boolean> {
-    return this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       // 1. Find token first (read-only check)
       const resetToken = await tx.passwordResetToken.findUnique({
         where: { token },
