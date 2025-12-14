@@ -17,6 +17,27 @@ import { prisma } from '@avabooking/db';
 const authRepository = new AuthRepository(prisma);
 const authService = new AuthService(authRepository);
 
+// Conditionally configure GoogleProvider
+const googleClientId = process.env.GOOGLE_CLIENT_ID;
+const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+
+const googleProvider = [];
+if (googleClientId && googleClientSecret) {
+  googleProvider.push(
+    GoogleProvider({
+      clientId: googleClientId,
+      clientSecret: googleClientSecret,
+      authorization: {
+        params: {
+          scope: 'openid email profile https://www.googleapis.com/auth/calendar',
+        },
+      },
+    })
+  );
+} else {
+  console.warn('Google OAuth not configured: GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET is missing.');
+}
+
 /**
  * NextAuth configuration with JWT strategy and custom callbacks
  */
@@ -56,7 +77,12 @@ export const authOptions: NextAuthOptions = {
               where: { slug: credentials.tenantSlug },
               select: { id: true },
             });
-            tenantId = tenant?.id;
+            
+            if (!tenant) {
+              console.warn(`Authentication failed: Tenant with slug "${credentials.tenantSlug}" not found.`);
+              return null; // Reject authentication if tenantSlug is provided but not found
+            }
+            tenantId = tenant.id;
           }
 
           // Verify credentials using AuthService
@@ -90,17 +116,7 @@ export const authOptions: NextAuthOptions = {
         }
       },
     }),
-
-    // Google OAuth provider (will be configured in subtask 6.1)
-    GoogleProvider({
-      clientId: process.env.GOOGLE_CLIENT_ID || '',
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
-      authorization: {
-        params: {
-          scope: 'openid email profile https://www.googleapis.com/auth/calendar',
-        },
-      },
-    }),
+    ...googleProvider,
   ],
 
   // Custom callbacks for JWT and session management

@@ -37,6 +37,12 @@ const RESET_TOKEN_EXPIRY_MS = 60 * 60 * 1000; // 1 hour
 const RESET_TOKEN_BYTES = 32;
 
 /**
+ * Dummy hash for timing attack mitigation
+ * Cost factor 10, hash of 'dummy_password'
+ */
+const DUMMY_HASH = '$2b$10$whsEpazRcS1NBVw4/Fo64OrejMQPpKsP0ZSwB0HwGgP9t1EIQ0qdC';
+
+/**
  * Auth-specific error class
  */
 export class AuthError extends ErrorWithCode {
@@ -71,8 +77,8 @@ function toAuthUser(user: UserWithAuth): AuthUser {
     lastName: user.lastName,
     role: user.role,
     tenantId: user.tenantId,
-    tenantSlug: user.tenant.slug,
-    tenantName: user.tenant.businessName,
+    tenantSlug: user.tenant?.slug ?? '',
+    tenantName: user.tenant?.businessName ?? '',
   };
 }
 
@@ -112,24 +118,15 @@ export class AuthService implements IAuthService {
   ): Promise<AuthUser | null> {
     const user = await this.authRepository.findUserByEmail(email, tenantId);
 
-    // User not found
-    if (!user) {
-      return null;
-    }
+    // Use dummy hash if user not found or no password hash (OAuth)
+    // This prevents timing attacks (Requirement: mitigate email enumeration)
+    const hashToVerify = user?.passwordHash || DUMMY_HASH;
 
-    // No password hash (OAuth-only user)
-    if (!user.passwordHash) {
-      return null;
-    }
+    // Always verify password to ensure consistent timing
+    const isPasswordValid = await this.verifyPassword(password, hashToVerify);
 
-    // Check if account is active (Requirement 2.5)
-    if (!user.isActive) {
-      return null;
-    }
-
-    // Verify password
-    const isValid = await this.verifyPassword(password, user.passwordHash);
-    if (!isValid) {
+    // Check all conditions
+    if (!user || !user.passwordHash || !user.isActive || !isPasswordValid) {
       return null;
     }
 
@@ -169,17 +166,29 @@ export class AuthService implements IAuthService {
     // Hash password (Requirement 5.4)
     const passwordHash = await this.hashPassword(data.password);
 
-    // Create user with tenant association (Requirement 1.4)
-    const user = await this.authRepository.createUser({
-      tenantId: data.tenantId,
-      email: data.email,
-      passwordHash,
-      firstName: data.firstName,
-      lastName: data.lastName,
-      role: data.role,
-    });
+    try {
+      // Create user with tenant association (Requirement 1.4)
+      const user = await this.authRepository.createUser({
+        tenantId: data.tenantId,
+        email: data.email,
+        passwordHash,
+        firstName: data.firstName,
+        lastName: data.lastName,
+        role: data.role,
+      });
 
-    return toAuthUser(user);
+      return toAuthUser(user);
+    } catch (error: any) {
+      // Handle race condition where user was created between check and create
+      if (error.code === 'P2002') {
+        throw new AuthError(
+          'An account with this email already exists',
+          'EMAIL_EXISTS',
+          400
+        );
+      }
+      throw error;
+    }
   }
 
   /**
@@ -224,8 +233,6 @@ export class AuthService implements IAuthService {
 
     // Token expired (Requirement 4.5)
     if (resetToken.expiresAt < new Date()) {
-      // Clean up expired token
-      await this.authRepository.deleteResetToken(token);
       return null;
     }
 
@@ -258,19 +265,11 @@ export class AuthService implements IAuthService {
       );
     }
 
-    // Verify token is valid and not expired
-    const tokenInfo = await this.verifyResetToken(token);
-    if (!tokenInfo) {
-      return false;
-    }
-
     // Hash new password (Requirement 5.4)
     const passwordHash = await this.hashPassword(newPassword);
 
-    // Update password and delete token (Requirements 4.4, 4.5)
-    await this.authRepository.updateUserPassword(tokenInfo.userId, passwordHash);
-    await this.authRepository.deleteResetToken(token);
-
-    return true;
+    // Atomically verify, consume token and update password (Requirements 4.4, 4.5)
+    // This ensures that token consumption and password update happen together or not at all
+    return this.authRepository.performPasswordReset(token, passwordHash);
   }
 }

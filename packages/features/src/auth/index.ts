@@ -10,9 +10,7 @@ export type { IAuthService } from './AuthService';
 export {
   JwtValidator,
   JwtValidationError,
-  findSensitiveFields,
   sanitizeSession,
-  SENSITIVE_FIELDS,
 } from './JwtValidator';
 export type {
   JwtPayload,

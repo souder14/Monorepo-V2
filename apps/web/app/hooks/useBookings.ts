@@ -26,6 +26,7 @@ export function useBookings(tenantId: string, options: UseBookingsOptions = {}) 
   // Query for listing bookings
   const bookingsQuery = trpc.booking.list.useQuery(
     {
+      tenantId,
       status: options.status,
       startDate: options.dateRange?.start,
       endDate: options.dateRange?.end,

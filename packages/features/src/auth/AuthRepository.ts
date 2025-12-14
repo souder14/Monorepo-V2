@@ -44,20 +44,27 @@ const userWithAuthSelect = {
 } as const;
 
 /**
- * Select fields for OAuth account queries
+ * Select fields for OAuth account queries (safe default, excludes tokens)
  */
 const oauthAccountSelect = {
   id: true,
   userId: true,
   provider: true,
   providerAccountId: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+/**
+ * Select fields for OAuth account queries (includes sensitive tokens)
+ */
+const oauthAccountWithTokensSelect = {
+  ...oauthAccountSelect,
   accessToken: true,
   refreshToken: true,
   expiresAt: true,
   tokenType: true,
   scope: true,
-  createdAt: true,
-  updatedAt: true,
 } as const;
 
 
@@ -117,7 +124,7 @@ export class AuthRepository implements IAuthRepository {
       : { email };
 
     const user = await this.prisma.user.findFirst({
-      where: tenantId ? { tenantId, email } : { email },
+      where,
       select: userWithAuthSelect,
     });
 
@@ -204,7 +211,7 @@ export class AuthRepository implements IAuthRepository {
       where: {
         provider_providerAccountId: { provider, providerAccountId },
       },
-      select: oauthAccountSelect,
+      select: oauthAccountWithTokensSelect,
     });
 
     return account;
@@ -228,7 +235,7 @@ export class AuthRepository implements IAuthRepository {
         tokenType: data.tokenType,
         scope: data.scope,
       },
-      select: oauthAccountSelect,
+      select: oauthAccountWithTokensSelect,
     });
 
     return account;
@@ -293,11 +300,71 @@ export class AuthRepository implements IAuthRepository {
   }
 
   /**
+   * Consume a password reset token (atomic get and delete)
+   * @param token - Token string
+   * @returns Reset token if found and deleted, null otherwise
+   */
+  async consumeResetToken(token: string): Promise<ResetToken | null> {
+    try {
+      const resetToken = await this.prisma.passwordResetToken.delete({
+        where: { token },
+        select: resetTokenSelect,
+      });
+      return resetToken;
+    } catch (error: any) {
+      // P2025: Record to delete does not exist
+      if (error.code === 'P2025') {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Atomically consume token and update password
+   * @param token - Reset token
+   * @param passwordHash - New password hash
+   * @returns True if successful, false if token invalid/expired
+   */
+  async performPasswordReset(token: string, passwordHash: string): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      // 1. Find token first (read-only check)
+      const resetToken = await tx.passwordResetToken.findUnique({
+        where: { token },
+      });
+
+      // Token not found
+      if (!resetToken) {
+        return false;
+      }
+
+      // 2. Check expiration
+      // If expired, return false without consuming (deleting) the token
+      if (resetToken.expiresAt < new Date()) {
+        return false;
+      }
+
+      // 3. Consume token (delete)
+      await tx.passwordResetToken.delete({
+        where: { token },
+      });
+
+      // 4. Update user password
+      await tx.user.update({
+        where: { id: resetToken.userId },
+        data: { passwordHash },
+      });
+
+      return true;
+    });
+  }
+
+  /**
    * Delete a password reset token
    * @param token - Token string to delete
    */
   async deleteResetToken(token: string): Promise<void> {
-    await this.prisma.passwordResetToken.delete({
+    await this.prisma.passwordResetToken.deleteMany({
       where: { token },
     });
   }

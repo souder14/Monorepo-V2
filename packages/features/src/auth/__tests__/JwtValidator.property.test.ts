@@ -18,6 +18,186 @@ const TEST_SECRET = 'test-secret-key-that-is-at-least-32-chars-long';
 const WRONG_SECRET = 'wrong-secret-key-that-is-at-least-32-chars-long';
 
 /**
+ * **Feature: authentication-system, Property 14a: JWT algorithm confusion prevention**
+ * **Validates: Requirements 5.1**
+ *
+ * For any JWT with an unexpected algorithm (none, RS256, etc.), validation SHALL fail
+ * to prevent algorithm confusion attacks.
+ */
+describe('JWT Algorithm Confusion Prevention Property', () => {
+  const validator = new JwtValidator(TEST_SECRET);
+
+  // Arbitrary for valid JWT payload data
+  const jwtPayloadArb = fc.record({
+    sub: fc.uuid(),
+    email: fc.emailAddress(),
+    firstName: fc.option(fc.string({ minLength: 1, maxLength: 50 }), { nil: null }),
+    lastName: fc.option(fc.string({ minLength: 1, maxLength: 50 }), { nil: null }),
+    role: fc.constantFrom('admin', 'staff', 'client') as fc.Arbitrary<'admin' | 'staff' | 'client'>,
+    tenantId: fc.uuid(),
+    tenantSlug: fc.string({ minLength: 3, maxLength: 30 }).filter(s => /^[a-z0-9-]+$/.test(s)),
+    tenantName: fc.string({ minLength: 1, maxLength: 100 }),
+  });
+
+  // Helper to create a token with a specific algorithm in header
+  function createTokenWithAlgorithm(payload: object, alg: string, includeSignature: boolean = true): string {
+    const header = { alg, typ: 'JWT' };
+    const headerEncoded = Buffer.from(JSON.stringify(header))
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=/g, '');
+    const payloadEncoded = Buffer.from(JSON.stringify(payload))
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=/g, '');
+    
+    if (!includeSignature) {
+      return `${headerEncoded}.${payloadEncoded}.`;
+    }
+    
+    // Use a fake signature for non-HS256 algorithms
+    return `${headerEncoded}.${payloadEncoded}.fakesignature`;
+  }
+
+  it('should reject tokens with alg:none (critical security check)', async () => {
+    await fc.assert(
+      fc.asyncProperty(jwtPayloadArb, async (payload) => {
+        const fullPayload = {
+          ...payload,
+          iat: Math.floor(Date.now() / 1000),
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        };
+
+        // Create token with alg:none
+        const token = createTokenWithAlgorithm(fullPayload, 'none', false);
+        const result = validator.validate(token);
+
+        expect(result.valid).toBe(false);
+        expect(result.errorCode).toBe('ALGORITHM_NONE_NOT_ALLOWED');
+      }),
+      { numRuns: 50 }
+    );
+  });
+
+  it('should reject tokens with alg:None (case variation)', async () => {
+    await fc.assert(
+      fc.asyncProperty(jwtPayloadArb, async (payload) => {
+        const fullPayload = {
+          ...payload,
+          iat: Math.floor(Date.now() / 1000),
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        };
+
+        // Create token with alg:None (uppercase N)
+        const token = createTokenWithAlgorithm(fullPayload, 'None', false);
+        const result = validator.validate(token);
+
+        expect(result.valid).toBe(false);
+        expect(result.errorCode).toBe('ALGORITHM_NONE_NOT_ALLOWED');
+      }),
+      { numRuns: 50 }
+    );
+  });
+
+  it('should reject tokens with RS256 algorithm (algorithm substitution attack)', async () => {
+    await fc.assert(
+      fc.asyncProperty(jwtPayloadArb, async (payload) => {
+        const fullPayload = {
+          ...payload,
+          iat: Math.floor(Date.now() / 1000),
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        };
+
+        // Create token with RS256 (asymmetric algorithm)
+        const token = createTokenWithAlgorithm(fullPayload, 'RS256');
+        const result = validator.validate(token);
+
+        expect(result.valid).toBe(false);
+        expect(result.errorCode).toBe('ALGORITHM_NOT_ALLOWED');
+      }),
+      { numRuns: 50 }
+    );
+  });
+
+  it('should reject tokens with arbitrary algorithms', async () => {
+    // Arbitrary for disallowed algorithms
+    const disallowedAlgArb = fc.constantFrom(
+      'RS256', 'RS384', 'RS512',
+      'ES256', 'ES384', 'ES512',
+      'PS256', 'PS384', 'PS512',
+      'HS384', 'HS512',
+      'none', 'None', 'NONE', 'nOnE'
+    );
+
+    await fc.assert(
+      fc.asyncProperty(jwtPayloadArb, disallowedAlgArb, async (payload, alg) => {
+        const fullPayload = {
+          ...payload,
+          iat: Math.floor(Date.now() / 1000),
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        };
+
+        const token = createTokenWithAlgorithm(fullPayload, alg, alg.toLowerCase() !== 'none');
+        const result = validator.validate(token);
+
+        expect(result.valid).toBe(false);
+        // Should be either ALGORITHM_NONE_NOT_ALLOWED or ALGORITHM_NOT_ALLOWED
+        expect(['ALGORITHM_NONE_NOT_ALLOWED', 'ALGORITHM_NOT_ALLOWED']).toContain(result.errorCode);
+      }),
+      { numRuns: 100 }
+    );
+  });
+
+  it('should accept tokens with HS256 algorithm (allowed)', async () => {
+    await fc.assert(
+      fc.asyncProperty(jwtPayloadArb, async (payload) => {
+        // Create a valid token using the validator (uses HS256)
+        const token = validator.createToken(payload, 3600);
+        const result = validator.validate(token);
+
+        expect(result.valid).toBe(true);
+        expect(result.payload).toBeDefined();
+      }),
+      { numRuns: 50 }
+    );
+  });
+
+  it('should reject tokens with missing algorithm', async () => {
+    await fc.assert(
+      fc.asyncProperty(jwtPayloadArb, async (payload) => {
+        const fullPayload = {
+          ...payload,
+          iat: Math.floor(Date.now() / 1000),
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        };
+
+        // Create token with no alg field
+        const header = { typ: 'JWT' }; // Missing alg
+        const headerEncoded = Buffer.from(JSON.stringify(header))
+          .toString('base64')
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/=/g, '');
+        const payloadEncoded = Buffer.from(JSON.stringify(fullPayload))
+          .toString('base64')
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/=/g, '');
+        
+        const token = `${headerEncoded}.${payloadEncoded}.fakesignature`;
+        const result = validator.validate(token);
+
+        expect(result.valid).toBe(false);
+        expect(result.errorCode).toBe('MISSING_ALGORITHM');
+      }),
+      { numRuns: 50 }
+    );
+  });
+});
+
+/**
  * **Feature: authentication-system, Property 14: JWT signature validation**
  * **Validates: Requirements 5.1**
  *

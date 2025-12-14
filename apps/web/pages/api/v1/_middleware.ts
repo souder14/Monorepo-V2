@@ -4,14 +4,85 @@
  * Provides:
  * - Tenant resolution from subdomain or slug
  * - JWT authentication validation (Requirements 5.1, 5.2)
+ * - Algorithm validation to prevent algorithm confusion attacks
  * - Error handling
  * 
  * Note: This file provides utilities for API routes. The actual JWT validation
  * logic is implemented in JwtValidator in the features package.
+ * 
+ * SECURITY NOTE: Algorithm validation prevents attacks where an attacker
+ * substitutes algorithms (e.g., alg:none, RS256->HS256).
  */
 
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { createHmac, timingSafeEqual } from 'crypto';
+
+/**
+ * Allowed JWT algorithms - explicitly whitelist to prevent algorithm confusion attacks
+ */
+const ALLOWED_ALGORITHMS = ['HS256'] as const;
+
+/**
+ * Minimum required length for JWT secret (256 bits = 32 bytes)
+ * NIST recommends at least 256 bits for HMAC-SHA256
+ */
+const MIN_SECRET_LENGTH = 32;
+
+/**
+ * Expected JWT issuer - validates tokens were issued by this system
+ */
+const JWT_ISSUER = process.env.JWT_ISSUER ?? 'avabooking';
+
+/**
+ * Expected JWT audience - validates tokens are intended for this system
+ */
+const JWT_AUDIENCE = process.env.JWT_AUDIENCE ?? 'avabooking-api';
+
+/**
+ * Cached and validated JWT secret - validated once at startup
+ */
+let cachedJwtSecret: string | null = null;
+
+/**
+ * Validate and cache JWT secret at startup
+ * Throws if secret is missing or too short
+ */
+function getValidatedSecret(): string {
+  if (cachedJwtSecret !== null) {
+    return cachedJwtSecret;
+  }
+
+  const secret = process.env.NEXTAUTH_SECRET ?? process.env.JWT_SECRET;
+  
+  if (!secret) {
+    throw new Error('JWT secret is not configured. Set NEXTAUTH_SECRET or JWT_SECRET environment variable.');
+  }
+  
+  if (secret.length < MIN_SECRET_LENGTH) {
+    throw new Error(`JWT secret must be at least ${MIN_SECRET_LENGTH} characters for security.`);
+  }
+
+  cachedJwtSecret = secret;
+  return secret;
+}
+
+// Validate secret at module load time (startup)
+// This ensures misconfiguration is caught immediately, not on first request
+try {
+  getValidatedSecret();
+} catch (error) {
+  console.error('[JWT Middleware] Configuration error:', (error as Error).message);
+  // Don't throw here to allow graceful degradation in development
+  // The error will be thrown on first request attempt
+}
+
+/**
+ * JWT header structure
+ */
+interface JwtHeader {
+  alg: string;
+  typ?: string;
+}
 
 export interface APIContext {
   tenantId: string | null;
@@ -27,6 +98,8 @@ export interface JwtPayload {
   sub: string;
   iat: number;
   exp: number;
+  iss?: string;
+  aud?: string | string[];
   email: string;
   firstName: string | null;
   lastName: string | null;
@@ -113,8 +186,63 @@ function extractBearerToken(req: NextApiRequest): string | null {
 }
 
 /**
+ * Decode JWT header
+ * @param token - JWT token string
+ * @returns Decoded header or null if invalid
+ */
+function decodeJwtHeader(token: string): JwtHeader | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) {
+      return null;
+    }
+    const headerJson = base64UrlDecode(parts[0]);
+    return JSON.parse(headerJson) as JwtHeader;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validate JWT algorithm
+ * Prevents algorithm confusion attacks (alg:none, RS256->HS256 substitution)
+ * 
+ * @param header - Decoded JWT header
+ * @returns Validation result with error if invalid
+ */
+function validateJwtAlgorithm(header: JwtHeader | null): { valid: boolean; error?: string; errorCode?: string } {
+  if (!header) {
+    return { valid: false, error: 'Invalid token header', errorCode: 'INVALID_HEADER' };
+  }
+
+  const { alg } = header;
+
+  // Reject missing algorithm
+  if (!alg || typeof alg !== 'string') {
+    return { valid: false, error: 'Token algorithm is missing', errorCode: 'MISSING_ALGORITHM' };
+  }
+
+  // Reject 'none' algorithm explicitly (critical security check)
+  if (alg.toLowerCase() === 'none') {
+    return { valid: false, error: 'Algorithm "none" is not allowed', errorCode: 'ALGORITHM_NONE_NOT_ALLOWED' };
+  }
+
+  // Reject algorithms not in whitelist
+  if (!ALLOWED_ALGORITHMS.includes(alg as typeof ALLOWED_ALGORITHMS[number])) {
+    return { 
+      valid: false, 
+      error: `Algorithm "${alg}" is not allowed`, 
+      errorCode: 'ALGORITHM_NOT_ALLOWED' 
+    };
+  }
+
+  return { valid: true };
+}
+
+/**
  * Validate JWT signature
  * Implements Requirement 5.1: JWT signature validation
+ * Includes algorithm validation to prevent algorithm confusion attacks
  * 
  * @param token - JWT token string
  * @param secret - Secret key for signature verification
@@ -126,8 +254,15 @@ export function validateJwtSignature(token: string, secret: string): boolean {
     return false;
   }
 
-  const [header, payload, signature] = parts;
-  const data = `${header}.${payload}`;
+  // Validate algorithm BEFORE checking signature (prevents algorithm confusion)
+  const header = decodeJwtHeader(token);
+  const algValidation = validateJwtAlgorithm(header);
+  if (!algValidation.valid) {
+    return false;
+  }
+
+  const [headerPart, payload, signature] = parts;
+  const data = `${headerPart}.${payload}`;
   const expectedSignature = createSignature(data, secret);
 
   try {
@@ -162,7 +297,124 @@ export function isJwtExpired(payload: JwtPayload, currentTime?: number): boolean
 }
 
 /**
- * Decode JWT payload without validation
+ * Validate JWT issuer claim
+ * Prevents token reuse from different systems
+ * 
+ * @param payload - Decoded JWT payload
+ * @param expectedIssuer - Expected issuer value (defaults to JWT_ISSUER)
+ * @returns Validation result with error if invalid
+ */
+export function validateJwtIssuer(
+  payload: JwtPayload,
+  expectedIssuer: string = JWT_ISSUER
+): { valid: boolean; error?: string; errorCode?: string } {
+  if (!payload.iss) {
+    return { valid: false, error: 'Token issuer (iss) claim is missing', errorCode: 'MISSING_ISSUER' };
+  }
+
+  if (payload.iss !== expectedIssuer) {
+    return { 
+      valid: false, 
+      error: 'Token issuer is not trusted', 
+      errorCode: 'INVALID_ISSUER' 
+    };
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Validate JWT audience claim
+ * Prevents token reuse across different applications
+ * 
+ * @param payload - Decoded JWT payload
+ * @param expectedAudience - Expected audience value (defaults to JWT_AUDIENCE)
+ * @returns Validation result with error if invalid
+ */
+export function validateJwtAudience(
+  payload: JwtPayload,
+  expectedAudience: string = JWT_AUDIENCE
+): { valid: boolean; error?: string; errorCode?: string } {
+  if (!payload.aud) {
+    return { valid: false, error: 'Token audience (aud) claim is missing', errorCode: 'MISSING_AUDIENCE' };
+  }
+
+  // Handle both string and array audience claims (per JWT spec)
+  const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  
+  if (!audiences.includes(expectedAudience)) {
+    return { 
+      valid: false, 
+      error: 'Token is not intended for this audience', 
+      errorCode: 'INVALID_AUDIENCE' 
+    };
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Valid user roles
+ */
+const VALID_ROLES = ['admin', 'staff', 'client'] as const;
+
+/**
+ * Validate that a decoded object has the required JwtPayload structure
+ * Prevents runtime errors from accessing non-existent properties
+ */
+function isValidJwtPayload(obj: unknown): obj is JwtPayload {
+  if (typeof obj !== 'object' || obj === null) {
+    return false;
+  }
+
+  const payload = obj as Record<string, unknown>;
+
+  // Required fields with strict type checks
+  if (typeof payload.sub !== 'string' || payload.sub.length === 0) {
+    return false;
+  }
+  if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat)) {
+    return false;
+  }
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) {
+    return false;
+  }
+  if (typeof payload.email !== 'string') {
+    return false;
+  }
+  if (typeof payload.role !== 'string' || !VALID_ROLES.includes(payload.role as typeof VALID_ROLES[number])) {
+    return false;
+  }
+  if (typeof payload.tenantId !== 'string' || payload.tenantId.length === 0) {
+    return false;
+  }
+  if (typeof payload.tenantSlug !== 'string') {
+    return false;
+  }
+  if (typeof payload.tenantName !== 'string') {
+    return false;
+  }
+
+  // Optional fields - validate type if present
+  if (payload.firstName !== null && payload.firstName !== undefined && typeof payload.firstName !== 'string') {
+    return false;
+  }
+  if (payload.lastName !== null && payload.lastName !== undefined && typeof payload.lastName !== 'string') {
+    return false;
+  }
+  if (payload.iss !== undefined && typeof payload.iss !== 'string') {
+    return false;
+  }
+  if (payload.aud !== undefined && typeof payload.aud !== 'string' && !Array.isArray(payload.aud)) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Decode JWT payload with runtime validation
+ * Returns null if payload structure is invalid
  */
 export function decodeJwtPayload(token: string): JwtPayload | null {
   try {
@@ -172,7 +424,13 @@ export function decodeJwtPayload(token: string): JwtPayload | null {
     }
 
     const payloadJson = base64UrlDecode(parts[1]);
-    return JSON.parse(payloadJson) as JwtPayload;
+    const decoded: unknown = JSON.parse(payloadJson);
+
+    if (!isValidJwtPayload(decoded)) {
+      return null;
+    }
+
+    return decoded;
   } catch {
     return null;
   }
@@ -181,11 +439,17 @@ export function decodeJwtPayload(token: string): JwtPayload | null {
 /**
  * Extract and validate JWT from authorization header
  * Implements Requirements 5.1 (signature validation) and 5.2 (expiration validation)
+ * Includes algorithm validation to prevent algorithm confusion attacks
+ * Validates issuer and audience claims to prevent token reuse across systems
  * 
  * @param req - Next.js API request object
+ * @param options - Optional validation options
  * @returns JWT validation result with payload if valid
  */
-export function validateJwt(req: NextApiRequest): JwtValidationResult {
+export function validateJwt(
+  req: NextApiRequest,
+  options?: { skipIssuerCheck?: boolean; skipAudienceCheck?: boolean }
+): JwtValidationResult {
   const token = extractBearerToken(req);
   if (!token) {
     return {
@@ -195,12 +459,26 @@ export function validateJwt(req: NextApiRequest): JwtValidationResult {
     };
   }
 
-  const secret = process.env.NEXTAUTH_SECRET ?? process.env.JWT_SECRET;
-  if (!secret || secret.length < 32) {
+  // Use cached and validated secret (validated at startup)
+  let secret: string;
+  try {
+    secret = getValidatedSecret();
+  } catch {
     return {
       valid: false,
       error: 'JWT validation is not configured',
       errorCode: 'CONFIG_ERROR',
+    };
+  }
+
+  // Validate algorithm first (prevents algorithm confusion attacks)
+  const header = decodeJwtHeader(token);
+  const algValidation = validateJwtAlgorithm(header);
+  if (!algValidation.valid) {
+    return {
+      valid: false,
+      error: algValidation.error ?? 'Invalid algorithm',
+      errorCode: algValidation.errorCode ?? 'ALGORITHM_ERROR',
     };
   }
 
@@ -230,6 +508,30 @@ export function validateJwt(req: NextApiRequest): JwtValidationResult {
       error: 'Token has expired',
       errorCode: 'TOKEN_EXPIRED',
     };
+  }
+
+  // Validate issuer claim (prevents token reuse from different systems)
+  if (!options?.skipIssuerCheck) {
+    const issuerValidation = validateJwtIssuer(payload);
+    if (!issuerValidation.valid) {
+      return {
+        valid: false,
+        error: issuerValidation.error ?? 'Invalid issuer',
+        errorCode: issuerValidation.errorCode ?? 'ISSUER_ERROR',
+      };
+    }
+  }
+
+  // Validate audience claim (prevents token reuse across applications)
+  if (!options?.skipAudienceCheck) {
+    const audienceValidation = validateJwtAudience(payload);
+    if (!audienceValidation.valid) {
+      return {
+        valid: false,
+        error: audienceValidation.error ?? 'Invalid audience',
+        errorCode: audienceValidation.errorCode ?? 'AUDIENCE_ERROR',
+      };
+    }
   }
 
   return {
@@ -329,17 +631,14 @@ export function requireRole(
   res: NextApiResponse,
   requiredRole: 'admin' | 'staff' | 'client'
 ): boolean {
-  // First check authentication
-  if (!requireAuth(req, res)) {
-    return false;
-  }
-
+  // Validate JWT once and extract payload
   const result = validateJwt(req);
+  
   if (!result.valid || !result.payload) {
     res.status(401).json({
       error: {
-        code: 'UNAUTHORIZED',
-        message: 'Unauthorized',
+        code: result.errorCode ?? 'UNAUTHORIZED',
+        message: result.error ?? 'Unauthorized',
       },
     });
     return false;

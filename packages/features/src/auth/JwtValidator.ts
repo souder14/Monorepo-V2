@@ -3,10 +3,28 @@
  *
  * Provides JWT signature validation and expiration checking.
  * Implements Requirements 5.1 (signature validation) and 5.2 (expiration validation).
+ * 
+ * SECURITY NOTE: This implementation validates the algorithm header to prevent
+ * algorithm confusion attacks (e.g., alg:none, RS256->HS256 substitution).
+ * Consider migrating to the 'jose' library for production use.
  */
 
 import { createHmac, timingSafeEqual } from 'crypto';
 import { ErrorWithCode } from '../shared/errors';
+
+/**
+ * Allowed JWT algorithms - explicitly whitelist to prevent algorithm confusion attacks
+ */
+const ALLOWED_ALGORITHMS = ['HS256'] as const;
+type AllowedAlgorithm = typeof ALLOWED_ALGORITHMS[number];
+
+/**
+ * JWT header structure
+ */
+interface JwtHeader {
+  alg: string;
+  typ?: string;
+}
 
 /**
  * JWT validation error class
@@ -85,14 +103,100 @@ function createSignature(data: string, secret: string): string {
  * JWT Validator class
  * 
  * Validates JWT tokens for signature integrity and expiration.
+ * Includes algorithm validation to prevent algorithm confusion attacks.
  */
 export class JwtValidator {
-  constructor(private readonly secret: string) {
+  private readonly allowedAlgorithms: readonly string[];
+
+  constructor(
+    private readonly secret: string,
+    options?: { allowedAlgorithms?: readonly string[] }
+  ) {
     if (!secret || secret.length < 32) {
       throw new JwtValidationError(
         'JWT secret must be at least 32 characters',
         'INVALID_SECRET',
         500
+      );
+    }
+    this.allowedAlgorithms = options?.allowedAlgorithms ?? ALLOWED_ALGORITHMS;
+  }
+
+  /**
+   * Decode and validate JWT header
+   * @param token - JWT token string
+   * @returns Decoded header
+   * @throws JwtValidationError if header is invalid or algorithm not allowed
+   */
+  private decodeHeader(token: string): JwtHeader {
+    const parts = token.split('.');
+    if (parts.length !== 3) {
+      throw new JwtValidationError(
+        'Invalid token format',
+        'INVALID_FORMAT',
+        401
+      );
+    }
+
+    try {
+      const headerJson = base64UrlDecode(parts[0]);
+      const header = JSON.parse(headerJson) as JwtHeader;
+      
+      if (!header || typeof header !== 'object') {
+        throw new JwtValidationError(
+          'Invalid token header',
+          'INVALID_HEADER',
+          401
+        );
+      }
+
+      return header;
+    } catch (err) {
+      if (err instanceof JwtValidationError) {
+        throw err;
+      }
+      throw new JwtValidationError(
+        'Failed to decode token header',
+        'INVALID_HEADER',
+        401
+      );
+    }
+  }
+
+  /**
+   * Validate the algorithm in the JWT header
+   * Prevents algorithm confusion attacks (alg:none, RS256->HS256 substitution)
+   * 
+   * @param header - Decoded JWT header
+   * @throws JwtValidationError if algorithm is not allowed
+   */
+  private validateAlgorithm(header: JwtHeader): void {
+    const { alg } = header;
+
+    // Reject missing algorithm
+    if (!alg || typeof alg !== 'string') {
+      throw new JwtValidationError(
+        'Token algorithm is missing',
+        'MISSING_ALGORITHM',
+        401
+      );
+    }
+
+    // Reject 'none' algorithm explicitly (critical security check)
+    if (alg.toLowerCase() === 'none') {
+      throw new JwtValidationError(
+        'Algorithm "none" is not allowed',
+        'ALGORITHM_NONE_NOT_ALLOWED',
+        401
+      );
+    }
+
+    // Reject algorithms not in whitelist
+    if (!this.allowedAlgorithms.includes(alg)) {
+      throw new JwtValidationError(
+        `Algorithm "${alg}" is not allowed. Allowed: ${this.allowedAlgorithms.join(', ')}`,
+        'ALGORITHM_NOT_ALLOWED',
+        401
       );
     }
   }
@@ -101,7 +205,7 @@ export class JwtValidator {
    * Validate JWT signature
    * @param token - JWT token string
    * @returns True if signature is valid
-   * @throws JwtValidationError if token format is invalid
+   * @throws JwtValidationError if token format is invalid or algorithm not allowed
    */
   validateSignature(token: string): boolean {
     const parts = token.split('.');
@@ -113,20 +217,31 @@ export class JwtValidator {
       );
     }
 
-    const [header, payload, signature] = parts;
-    const data = `${header}.${payload}`;
+    // Validate algorithm BEFORE checking signature (prevents algorithm confusion)
+    const header = this.decodeHeader(token);
+    this.validateAlgorithm(header);
+
+    const [headerPart, payload, signature] = parts;
+    const data = `${headerPart}.${payload}`;
     const expectedSignature = createSignature(data, this.secret);
 
     // Use timing-safe comparison to prevent timing attacks
     try {
-      const sigBuffer = Buffer.from(signature);
-      const expectedBuffer = Buffer.from(expectedSignature);
+      const sigBuffer = Buffer.from(signature, 'base64url');
+      const expectedBuffer = Buffer.from(expectedSignature, 'base64url');
       
-      if (sigBuffer.length !== expectedBuffer.length) {
-        return false;
+      // Normalize buffer lengths for timing-safe comparison
+      let a = sigBuffer;
+      let b = expectedBuffer;
+      if (a.length !== b.length) {
+        if (a.length > b.length) {
+          b = Buffer.concat([b, Buffer.alloc(a.length - b.length).fill(0)]);
+        } else {
+          a = Buffer.concat([a, Buffer.alloc(b.length - a.length).fill(0)]);
+        }
       }
       
-      return timingSafeEqual(sigBuffer, expectedBuffer);
+      return timingSafeEqual(a, b);
     } catch {
       return false;
     }
@@ -326,30 +441,49 @@ export function findSensitiveFields(obj: unknown): string[] {
 /**
  * Sanitize an object by removing sensitive fields
  * @param obj - Object to sanitize
+ * @param visited - WeakMap to track visited objects and their sanitized versions
  * @returns Sanitized copy of the object
  */
-export function sanitizeSession<T extends object>(obj: T): T {
+export function sanitizeSession<T>(obj: T, visited: WeakMap<object, unknown> = new WeakMap()): T {
   if (!obj || typeof obj !== 'object') {
     return obj;
   }
 
-  const result = { ...obj } as Record<string, unknown>;
+  // Check if we've already sanitized this object (handle circular references)
+  if (visited.has(obj as object)) {
+    return visited.get(obj as object) as T;
+  }
+
+  if (Array.isArray(obj)) {
+    // Create sanitized array placeholder and cache it BEFORE recursion
+    const sanitizedArray: unknown[] = [];
+    visited.set(obj as object, sanitizedArray);
+
+    // Recursively sanitize each element
+    obj.forEach(item => {
+      sanitizedArray.push(sanitizeSession(item, visited));
+    });
+
+    return sanitizedArray as unknown as T;
+  }
+
+  // Handle objects: Create sanitized object placeholder and cache it BEFORE recursion
+  const result = {} as Record<string, unknown>;
+  visited.set(obj as object, result);
   
-  for (const key of Object.keys(result)) {
+  // Iterate over keys (using Object.entries handles own enumerable properties)
+  for (const [key, value] of Object.entries(obj)) {
     // Remove sensitive fields
     if (SENSITIVE_FIELDS.some(field => 
       key.toLowerCase().includes(field.toLowerCase())
     )) {
-      delete result[key];
       continue;
     }
 
-    // Recursively sanitize nested objects
-    const value = result[key];
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      result[key] = sanitizeSession(value as object);
-    }
+    // Recursively sanitize nested objects or arrays
+    result[key] = sanitizeSession(value, visited);
   }
 
   return result as T;
 }
+

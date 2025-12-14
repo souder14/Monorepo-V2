@@ -106,6 +106,8 @@ export interface IAuthRepository {
   // Password reset token operations
   createResetToken(userId: string, token: string, expiresAt: Date): Promise<void>;
   findResetToken(token: string): Promise<ResetToken | null>;
+  consumeResetToken(token: string): Promise<ResetToken | null>;
+  performPasswordReset(token: string, passwordHash: string): Promise<boolean>;
   deleteResetToken(token: string): Promise<void>;
 }
 
