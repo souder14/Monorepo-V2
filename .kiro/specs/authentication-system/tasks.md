@@ -197,7 +197,8 @@
 
     - **Property 12: Password reset round-trip**
     - **Validates: Requirements 4.4**
-  - [x] 7.8 Write property test for invalid token rejection
+  - [ ] 7.8 Write property test for invalid token rejection
+
 
 
 
@@ -302,7 +303,11 @@
     - **Property 21: Role-based permission checks**
     - **Validates: Requirements 7.5**
 
-- [ ] 12. Checkpoint - Ensure all tests pass
+- [x] 12. Checkpoint - Ensure all tests pass
+
+
+
+
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 13. Create React hooks and client utilities
