@@ -6,9 +6,8 @@
  */
 
 import type { PrismaClient } from '@prisma/client';
-import { NotFoundError, ValidationError, ConflictError, BookingError, TenantInactiveError, ForbiddenError } from '../shared/errors';
+import { NotFoundError, ValidationError, ConflictError, BookingError, TenantInactiveError } from '../shared/errors';
 import type { IEventEmitter } from '../shared/types';
-import type { IAvailabilityService } from '../availability/types';
 import type {
   IBookingRepository,
   Booking,
@@ -18,7 +17,6 @@ import type {
   BookingStatus,
   BookingEventType,
   BookingEvent,
-  VALID_STATUS_TRANSITIONS,
 } from './types';
 import { VALID_STATUS_TRANSITIONS as STATUS_TRANSITIONS } from './types';
 
@@ -241,8 +239,7 @@ export class BookingService {
    * @param bookingId - Booking UUID
    * @param tenantId - Tenant UUID for tenant isolation
    * @returns Updated booking
-   * @throws NotFoundError if booking doesn't exist
-   * @throws ForbiddenError if booking doesn't belong to the tenant
+   * @throws NotFoundError if booking doesn't exist or doesn't belong to the tenant
    * @throws BookingError if status transition is invalid
    */
   async confirmBooking(bookingId: string, tenantId: string): Promise<Booking> {
@@ -270,8 +267,7 @@ export class BookingService {
    * @param tenantId - Tenant UUID for tenant isolation
    * @param reason - Optional cancellation reason
    * @returns Updated booking
-   * @throws NotFoundError if booking doesn't exist
-   * @throws ForbiddenError if booking doesn't belong to the tenant
+   * @throws NotFoundError if booking doesn't exist or doesn't belong to the tenant
    * @throws BookingError if status transition is invalid
    */
   async cancelBooking(bookingId: string, tenantId: string, reason?: string): Promise<Booking> {
@@ -301,8 +297,7 @@ export class BookingService {
    * @param bookingId - Booking UUID
    * @param tenantId - Tenant UUID for tenant isolation
    * @returns Updated booking
-   * @throws NotFoundError if booking doesn't exist
-   * @throws ForbiddenError if booking doesn't belong to the tenant
+   * @throws NotFoundError if booking doesn't exist or doesn't belong to the tenant
    * @throws BookingError if status transition is invalid
    */
   async completeBooking(bookingId: string, tenantId: string): Promise<Booking> {
@@ -329,8 +324,7 @@ export class BookingService {
    * @param bookingId - Booking UUID
    * @param tenantId - Tenant UUID for tenant isolation
    * @returns Updated booking
-   * @throws NotFoundError if booking doesn't exist
-   * @throws ForbiddenError if booking doesn't belong to the tenant
+   * @throws NotFoundError if booking doesn't exist or doesn't belong to the tenant
    * @throws BookingError if status transition is invalid
    */
   async markNoShow(bookingId: string, tenantId: string): Promise<Booking> {

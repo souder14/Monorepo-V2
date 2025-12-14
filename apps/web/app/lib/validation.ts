@@ -11,7 +11,7 @@ export const signupSchema = z.object({
   slug: z.string()
     .min(3, 'Slug must be at least 3 characters')
     .max(50, 'Slug is too long')
-    .regex(/^[a-z0-9-]+$/, 'Slug must contain only lowercase letters, numbers, and hyphens')
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must start and end with alphanumeric characters, and can contain hyphens between them')
     .refine(slug => !['admin', 'api', 'auth', 'dashboard'].includes(slug), 'This slug is reserved'),
   email: z.string().email('Invalid email address'),
   password: passwordSchema,

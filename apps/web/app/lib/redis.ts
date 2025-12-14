@@ -38,32 +38,41 @@ export async function getRedisClient(): Promise<RedisClientType | null> {
   const client = createClient({ url });
   
   client.on('error', async (error) => {
-    // Log only sanitized error fields to prevent credential leaks
-    console.error('Redis client error:', {
-      message: error.message,
-      code: error.code,
-      errno: error.errno
-    });
-    
-    await cleanupRedisClient(client);
-    
-    // Clear any existing reconnect timeout and schedule a single new one
-    if (redisReconnectTimeout) {
-      clearTimeout(redisReconnectTimeout);
-    }
-    
-    redisReconnectTimeout = setTimeout(() => {
-      redisReconnectTimeout = null;
-      if (!redisConnectPromise) {
-        console.log('Attempting Redis reconnection...');
-        getRedisClient().catch((err) => {
-          console.error('Reconnection failed:', {
-            message: err.message,
-            code: err.code
-          });
-        });
+    try {
+      // Log only sanitized error fields to prevent credential leaks
+      console.error('Redis client error:', {
+        message: error.message,
+        code: error.code,
+        errno: error.errno
+      });
+      
+      await cleanupRedisClient(client);
+      
+      // Clear any existing reconnect timeout and schedule a single new one
+      if (redisReconnectTimeout) {
+        clearTimeout(redisReconnectTimeout);
       }
-    }, 5000); // 5 second backoff
+      
+      redisReconnectTimeout = setTimeout(() => {
+        redisReconnectTimeout = null;
+        if (!redisConnectPromise) {
+          console.log('Attempting Redis reconnection...');
+          getRedisClient().catch((err) => {
+            console.error('Reconnection failed:', {
+              message: err.message,
+              code: err.code
+            });
+          });
+        }
+      }, 5000); // 5 second backoff
+    } catch (handlerError: any) {
+      // Catch any errors from cleanupRedisClient or other awaits to prevent unhandled rejections
+      console.error('Error in Redis error handler:', {
+        message: handlerError?.message,
+        code: handlerError?.code,
+        errno: handlerError?.errno
+      });
+    }
   });
 
   // Set promise before calling connect to represent in-flight connection
