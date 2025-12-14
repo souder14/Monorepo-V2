@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { Plus_Jakarta_Sans } from 'next/font/google';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
+import { TRPCProvider } from '@/components/providers/TRPCProvider';
+import { TenantProvider } from '@/hooks/useTenant';
 import './globals.css';
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -23,9 +25,13 @@ export default function RootLayout({
     return (
         <html lang="en" className={`scroll-smooth ${plusJakartaSans.variable}`} suppressHydrationWarning>
             <body className={`${plusJakartaSans.className} bg-background text-foreground antialiased overflow-x-hidden selection:bg-primary-500 selection:text-white transition-colors duration-300`}>
-                <ThemeProvider>
-                    {children}
-                </ThemeProvider>
+                <TenantProvider>
+                    <TRPCProvider>
+                        <ThemeProvider>
+                            {children}
+                        </ThemeProvider>
+                    </TRPCProvider>
+                </TenantProvider>
             </body>
         </html>
     );

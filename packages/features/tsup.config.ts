@@ -6,6 +6,7 @@ export default defineConfig({
     'src/shared/index.ts',
     'src/shared/errors.ts',
     'src/shared/types.ts',
+    'src/auth/index.ts',
     'src/tenants/index.ts',
     'src/services/index.ts',
     'src/staff/index.ts',

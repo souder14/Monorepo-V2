@@ -31,22 +31,26 @@ model Tenant {
 }
 
 model User {
-  id                      String   @id @default(uuid())
-  tenantId                String   @map("tenant_id")
+  id                      String    @id @default(uuid())
+  tenantId                String    @map("tenant_id")
   email                   String
-  firstName               String?  @map("first_name")
-  lastName                String?  @map("last_name")
+  firstName               String?   @map("first_name")
+  lastName                String?   @map("last_name")
   phone                   String?
-  role                    UserRole @default(client)
-  authUserId              String?  @unique @map("auth_user_id")
-  isActive                Boolean  @default(true) @map("is_active")
-  profileImageUrl         String?  @map("profile_image_url")
-  notificationPreferences Json     @default("{}") @map("notification_preferences")
-  createdAt               DateTime @default(now()) @map("created_at")
-  updatedAt               DateTime @updatedAt @map("updated_at")
+  role                    UserRole  @default(client)
+  authUserId              String?   @unique @map("auth_user_id")
+  passwordHash            String?   @map("password_hash")
+  emailVerified           DateTime? @map("email_verified")
+  isActive                Boolean   @default(true) @map("is_active")
+  profileImageUrl         String?   @map("profile_image_url")
+  notificationPreferences Json      @default("{}") @map("notification_preferences")
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
 
-  tenant         Tenant    @relation(fields: [tenantId], references: [id])
-  clientBookings Booking[] @relation("ClientBookings")
+  tenant         Tenant               @relation(fields: [tenantId], references: [id])
+  clientBookings Booking[]            @relation("ClientBookings")
+  oauthAccounts  OAuthAccount[]
+  resetTokens    PasswordResetToken[]
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -145,4 +149,38 @@ enum BookingStatus {
   cancelled
   completed
   no_show
+}
+
+model OAuthAccount {
+  id                String   @id @default(uuid())
+  userId            String   @map("user_id")
+  provider          String
+  providerAccountId String   @map("provider_account_id")
+  accessToken       String?  @map("access_token")
+  refreshToken      String?  @map("refresh_token")
+  expiresAt         Int?     @map("expires_at")
+  tokenType         String?  @map("token_type")
+  scope             String?
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("oauth_accounts")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+  @@index([userId])
+  @@map("password_reset_tokens")
 }

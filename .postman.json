@@ -4,6 +4,55 @@
   "baseUrl": "http://localhost:3000",
   "requests": [
     {
+      "name": "NextAuth Session",
+      "method": "GET",
+      "endpoint": "/api/auth/session",
+      "description": "Get current authentication session",
+      "queryParams": {},
+      "headers": {},
+      "body": null
+    },
+    {
+      "name": "NextAuth CSRF Token",
+      "method": "GET",
+      "endpoint": "/api/auth/csrf",
+      "description": "Get CSRF token for authentication",
+      "queryParams": {},
+      "headers": {},
+      "body": null
+    },
+    {
+      "name": "NextAuth Providers",
+      "method": "GET",
+      "endpoint": "/api/auth/providers",
+      "description": "Get available authentication providers",
+      "queryParams": {},
+      "headers": {},
+      "body": null
+    },
+    {
+      "name": "NextAuth Sign In (Credentials)",
+      "method": "POST",
+      "endpoint": "/api/auth/callback/credentials",
+      "description": "Sign in with email and password",
+      "queryParams": {},
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "email={{testEmail}}&password={{testPassword}}&tenantSlug={{testTenantSlug}}&csrfToken={{csrfToken}}"
+    },
+    {
+      "name": "NextAuth Sign Out",
+      "method": "POST",
+      "endpoint": "/api/auth/signout",
+      "description": "Sign out current user",
+      "queryParams": {},
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "csrfToken={{csrfToken}}"
+    },
+    {
       "name": "Get Availability",
       "method": "GET",
       "endpoint": "/api/v1/availability",
@@ -175,6 +224,10 @@
     "clientId": "00000000-0000-0000-0000-000000000002",
     "serviceId": "00000000-0000-0000-0000-000000000003",
     "staffId": "00000000-0000-0000-0000-000000000004",
-    "bookingId": "00000000-0000-0000-0000-000000000005"
+    "bookingId": "00000000-0000-0000-0000-000000000005",
+    "testEmail": "test@example.com",
+    "testPassword": "testpassword123",
+    "testTenantSlug": "test-tenant",
+    "csrfToken": ""
   }
 }

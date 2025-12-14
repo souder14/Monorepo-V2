@@ -9,6 +9,7 @@
 export * from './shared';
 
 // Re-export feature packages
+export * from './auth';
 export * from './bookings';
 export * from './users';
 export * from './availability';

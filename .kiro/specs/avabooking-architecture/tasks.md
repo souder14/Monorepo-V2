@@ -458,15 +458,19 @@
 
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 16. Wire packages to Next.js app
-  - [ ] 16.1 Update apps/web/app/package.json
+- [x] 16. Wire packages to Next.js app
+
+  - [x] 16.1 Update apps/web/app/package.json
     - Add workspace dependencies for @avabooking/db, @avabooking/features, @avabooking/trpc
     - _Requirements: 6.2, 7.2_
-  - [ ] 16.2 Set up tRPC provider in app
+
+  - [x] 16.2 Set up tRPC provider in app
     - Create tRPC client configuration
     - Wrap app with QueryClientProvider and tRPC provider
     - _Requirements: 6.2_
-  - [ ] 16.3 Update existing booking components to use tRPC
+
+  - [x] 16.3 Update existing booking components to use tRPC
+
     - Replace direct API calls with tRPC hooks
     - Update BookingCalendar to use availability router
     - _Requirements: 6.2_

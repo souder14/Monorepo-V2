@@ -1,79 +1,6 @@
+import { I as IUserRepository, c as User, U as UserRole, C as CreateUserInput, d as UpdateUserInput } from '../types-Cq-gi9Kz.mjs';
+export { b as JsonArray, a as JsonObject, J as JsonValue } from '../types-Cq-gi9Kz.mjs';
 import { PrismaClient } from '@prisma/client';
-
-/**
- * User feature types
- *
- * Types and interfaces for user management functionality.
- */
-/**
- * User role enum matching Prisma schema
- */
-type UserRole = 'admin' | 'staff' | 'client';
-/**
- * JSON value type for notification preferences
- */
-type JsonValue = string | number | boolean | null | JsonObject | JsonArray;
-type JsonObject = {
-    [key: string]: JsonValue;
-};
-type JsonArray = JsonValue[];
-/**
- * User entity type with selected fields for performance
- */
-interface User {
-    id: string;
-    tenantId: string;
-    email: string;
-    firstName: string | null;
-    lastName: string | null;
-    phone: string | null;
-    role: UserRole;
-    authUserId: string | null;
-    isActive: boolean;
-    profileImageUrl: string | null;
-    notificationPreferences: JsonValue;
-    createdAt: Date;
-    updatedAt: Date;
-}
-/**
- * Input for creating a new user
- */
-interface CreateUserInput {
-    tenantId: string;
-    email: string;
-    firstName?: string;
-    lastName?: string;
-    phone?: string;
-    role?: UserRole;
-    authUserId?: string;
-    profileImageUrl?: string;
-    notificationPreferences?: JsonValue;
-}
-/**
- * Input for updating a user
- */
-interface UpdateUserInput {
-    email?: string;
-    firstName?: string | null;
-    lastName?: string | null;
-    phone?: string | null;
-    role?: UserRole;
-    authUserId?: string | null;
-    isActive?: boolean;
-    profileImageUrl?: string | null;
-    notificationPreferences?: JsonValue;
-}
-/**
- * User repository interface
- */
-interface IUserRepository {
-    findById(id: string): Promise<User | null>;
-    findByEmail(tenantId: string, email: string): Promise<User | null>;
-    findByTenant(tenantId: string): Promise<User[]>;
-    findByRole(tenantId: string, role: UserRole): Promise<User[]>;
-    create(data: CreateUserInput): Promise<User>;
-    update(id: string, data: UpdateUserInput): Promise<User>;
-}
 
 /**
  * User Repository
@@ -204,4 +131,4 @@ declare class UserService {
     private isValidEmail;
 }
 
-export { type CreateUserInput, type IUserRepository, type JsonArray, type JsonObject, type JsonValue, type UpdateUserInput, type User, UserRepository, type UserRole, UserService, type UserServiceDeps };
+export { CreateUserInput, IUserRepository, UpdateUserInput, User, UserRepository, UserRole, UserService, type UserServiceDeps };

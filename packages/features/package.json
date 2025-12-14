@@ -55,6 +55,11 @@
       "types": "./dist/bookings/index.d.ts",
       "import": "./dist/bookings/index.mjs",
       "require": "./dist/bookings/index.js"
+    },
+    "./auth": {
+      "types": "./dist/auth/index.d.ts",
+      "import": "./dist/auth/index.mjs",
+      "require": "./dist/auth/index.js"
     }
   },
   "scripts": {
@@ -64,17 +69,20 @@
     "clean": "rimraf dist",
     "test": "vitest run"
   },
-  "dependencies": {},
+  "dependencies": {
+    "bcryptjs": "^3.0.3"
+  },
   "peerDependencies": {
     "@prisma/client": "^5.0.0"
   },
   "devDependencies": {
     "@prisma/client": "^5.22.0",
+    "@types/bcryptjs": "^3.0.0",
     "@types/node": "^20.0.0",
     "fast-check": "^3.22.0",
+    "rimraf": "^6.0.1",
     "tsup": "^8.3.5",
     "typescript": "^5.8.2",
-    "vitest": "^2.1.0",
-    "rimraf": "^6.0.1"
+    "vitest": "^2.1.0"
   }
 }

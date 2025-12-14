@@ -1,7 +1,9 @@
 "use strict";
+var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -15,11 +17,22 @@ var __copyProps = (to, from, except, desc) => {
   }
   return to;
 };
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 // src/index.ts
 var index_exports = {};
 __export(index_exports, {
+  AuthError: () => AuthError,
+  AuthRepository: () => AuthRepository,
+  AuthService: () => AuthService,
   AvailabilityService: () => AvailabilityService,
   BookingError: () => BookingError,
   BookingRepository: () => BookingRepository,
@@ -79,6 +92,333 @@ var TenantInactiveError = class extends ErrorWithCode {
     super(`Tenant ${tenantId} is inactive`, "TENANT_INACTIVE", 403);
     this.name = "TenantInactiveError";
     this.tenantId = tenantId;
+  }
+};
+
+// src/auth/AuthRepository.ts
+var userWithAuthSelect = {
+  id: true,
+  tenantId: true,
+  email: true,
+  firstName: true,
+  lastName: true,
+  phone: true,
+  role: true,
+  authUserId: true,
+  passwordHash: true,
+  emailVerified: true,
+  isActive: true,
+  profileImageUrl: true,
+  createdAt: true,
+  updatedAt: true,
+  tenant: {
+    select: {
+      id: true,
+      slug: true,
+      businessName: true
+    }
+  }
+};
+var oauthAccountSelect = {
+  id: true,
+  userId: true,
+  provider: true,
+  providerAccountId: true,
+  accessToken: true,
+  refreshToken: true,
+  expiresAt: true,
+  tokenType: true,
+  scope: true,
+  createdAt: true,
+  updatedAt: true
+};
+var resetTokenSelect = {
+  id: true,
+  userId: true,
+  token: true,
+  expiresAt: true,
+  createdAt: true
+};
+function transformUserWithAuth(raw) {
+  return {
+    ...raw,
+    role: raw.role
+  };
+}
+var AuthRepository = class {
+  constructor(prisma) {
+    this.prisma = prisma;
+  }
+  /**
+   * Find a user by email, optionally scoped to a tenant
+   * @param email - User email
+   * @param tenantId - Optional tenant ID for scoping
+   * @returns User with auth data or null
+   */
+  async findUserByEmail(email, tenantId) {
+    const where = tenantId ? { tenantId_email: { tenantId, email } } : { email };
+    const user = await this.prisma.user.findFirst({
+      where: tenantId ? { tenantId, email } : { email },
+      select: userWithAuthSelect
+    });
+    if (!user) return null;
+    return transformUserWithAuth(user);
+  }
+  /**
+   * Find a user by ID
+   * @param id - User UUID
+   * @returns User with auth data or null
+   */
+  async findUserById(id) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: userWithAuthSelect
+    });
+    if (!user) return null;
+    return transformUserWithAuth(user);
+  }
+  /**
+   * Find a user by auth user ID (external auth provider ID)
+   * @param authUserId - External auth user ID
+   * @returns User with auth data or null
+   */
+  async findUserByAuthUserId(authUserId) {
+    const user = await this.prisma.user.findUnique({
+      where: { authUserId },
+      select: userWithAuthSelect
+    });
+    if (!user) return null;
+    return transformUserWithAuth(user);
+  }
+  /**
+   * Create a new user with authentication data
+   * @param data - User creation input with password hash
+   * @returns Created user with auth data
+   */
+  async createUser(data) {
+    const user = await this.prisma.user.create({
+      data: {
+        tenantId: data.tenantId,
+        email: data.email,
+        passwordHash: data.passwordHash,
+        firstName: data.firstName,
+        lastName: data.lastName,
+        phone: data.phone,
+        role: data.role ?? "client"
+      },
+      select: userWithAuthSelect
+    });
+    return transformUserWithAuth(user);
+  }
+  /**
+   * Update a user's password hash
+   * @param userId - User UUID
+   * @param passwordHash - New bcrypt password hash
+   */
+  async updateUserPassword(userId, passwordHash) {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash }
+    });
+  }
+  /**
+   * Find an OAuth account by provider and provider account ID
+   * @param provider - OAuth provider name (e.g., 'google')
+   * @param providerAccountId - Provider's account ID
+   * @returns OAuth account or null
+   */
+  async findOAuthAccount(provider, providerAccountId) {
+    const account = await this.prisma.oAuthAccount.findUnique({
+      where: {
+        provider_providerAccountId: { provider, providerAccountId }
+      },
+      select: oauthAccountSelect
+    });
+    return account;
+  }
+  /**
+   * Create a new OAuth account
+   * @param data - OAuth account creation input
+   * @returns Created OAuth account
+   */
+  async createOAuthAccount(data) {
+    const account = await this.prisma.oAuthAccount.create({
+      data: {
+        userId: data.userId,
+        provider: data.provider,
+        providerAccountId: data.providerAccountId,
+        accessToken: data.accessToken,
+        refreshToken: data.refreshToken,
+        expiresAt: data.expiresAt,
+        tokenType: data.tokenType,
+        scope: data.scope
+      },
+      select: oauthAccountSelect
+    });
+    return account;
+  }
+  /**
+   * Link an OAuth account to an existing user
+   * @param userId - User UUID to link to
+   * @param data - OAuth account data (without userId)
+   */
+  async linkOAuthAccount(userId, data) {
+    await this.prisma.oAuthAccount.create({
+      data: {
+        userId,
+        provider: data.provider,
+        providerAccountId: data.providerAccountId,
+        accessToken: data.accessToken,
+        refreshToken: data.refreshToken,
+        expiresAt: data.expiresAt,
+        tokenType: data.tokenType,
+        scope: data.scope
+      }
+    });
+  }
+  /**
+   * Create a password reset token
+   * @param userId - User UUID
+   * @param token - Secure random token
+   * @param expiresAt - Token expiration date
+   */
+  async createResetToken(userId, token, expiresAt) {
+    await this.prisma.passwordResetToken.deleteMany({
+      where: { userId }
+    });
+    await this.prisma.passwordResetToken.create({
+      data: {
+        userId,
+        token,
+        expiresAt
+      }
+    });
+  }
+  /**
+   * Find a password reset token
+   * @param token - Token string
+   * @returns Reset token or null
+   */
+  async findResetToken(token) {
+    const resetToken = await this.prisma.passwordResetToken.findUnique({
+      where: { token },
+      select: resetTokenSelect
+    });
+    return resetToken;
+  }
+  /**
+   * Delete a password reset token
+   * @param token - Token string to delete
+   */
+  async deleteResetToken(token) {
+    await this.prisma.passwordResetToken.delete({
+      where: { token }
+    });
+  }
+};
+
+// src/auth/AuthService.ts
+var import_bcryptjs = __toESM(require("bcryptjs"));
+var BCRYPT_COST_FACTOR = 10;
+var MIN_PASSWORD_LENGTH = 8;
+var AuthError = class extends ErrorWithCode {
+  constructor(message, code, statusCode = 401) {
+    super(message, `AUTH_${code}`, statusCode);
+    this.name = "AuthError";
+  }
+};
+function toAuthUser(user) {
+  return {
+    id: user.id,
+    email: user.email,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    role: user.role,
+    tenantId: user.tenantId,
+    tenantSlug: user.tenant.slug,
+    tenantName: user.tenant.businessName
+  };
+}
+var AuthService = class {
+  constructor(authRepository) {
+    this.authRepository = authRepository;
+  }
+  /**
+   * Hash a password using bcrypt with the configured cost factor
+   * @param password - Plain text password
+   * @returns Bcrypt hash string
+   */
+  async hashPassword(password) {
+    return import_bcryptjs.default.hash(password, BCRYPT_COST_FACTOR);
+  }
+  /**
+   * Verify a password against a bcrypt hash
+   * @param password - Plain text password to verify
+   * @param hash - Bcrypt hash to compare against
+   * @returns True if password matches, false otherwise
+   */
+  async verifyPassword(password, hash) {
+    return import_bcryptjs.default.compare(password, hash);
+  }
+  /**
+   * Verify user credentials for login
+   * @param email - User email
+   * @param password - Plain text password
+   * @param tenantId - Optional tenant ID for scoping
+   * @returns AuthUser if credentials valid, null otherwise
+   */
+  async verifyCredentials(email, password, tenantId) {
+    const user = await this.authRepository.findUserByEmail(email, tenantId);
+    if (!user) {
+      return null;
+    }
+    if (!user.passwordHash) {
+      return null;
+    }
+    if (!user.isActive) {
+      return null;
+    }
+    const isValid = await this.verifyPassword(password, user.passwordHash);
+    if (!isValid) {
+      return null;
+    }
+    return toAuthUser(user);
+  }
+  /**
+   * Create a new user with email/password authentication
+   * @param data - User creation input
+   * @returns Created AuthUser
+   * @throws AuthError if validation fails or email exists
+   */
+  async createUser(data) {
+    if (data.password.length < MIN_PASSWORD_LENGTH) {
+      throw new AuthError(
+        `Password must be at least ${MIN_PASSWORD_LENGTH} characters`,
+        "INVALID_PASSWORD",
+        400
+      );
+    }
+    const existingUser = await this.authRepository.findUserByEmail(
+      data.email,
+      data.tenantId
+    );
+    if (existingUser) {
+      throw new AuthError(
+        "An account with this email already exists",
+        "EMAIL_EXISTS",
+        400
+      );
+    }
+    const passwordHash = await this.hashPassword(data.password);
+    const user = await this.authRepository.createUser({
+      tenantId: data.tenantId,
+      email: data.email,
+      passwordHash,
+      firstName: data.firstName,
+      lastName: data.lastName,
+      role: data.role
+    });
+    return toAuthUser(user);
   }
 };
 
@@ -1047,6 +1387,9 @@ var AvailabilityService = class {
 };
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
+  AuthError,
+  AuthRepository,
+  AuthService,
   AvailabilityService,
   BookingError,
   BookingRepository,
