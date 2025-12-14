@@ -2,16 +2,27 @@
  * Booking Status Update API Route
  * 
  * PATCH /api/v1/bookings/[id]/status - Update booking status
+ * 
+ * Implements Requirements 7.2, 6.2: API authentication and tenant isolation
  */
 
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@avabooking/db';
 import { BookingRepository } from '@avabooking/features/bookings/BookingRepository';
 import { BookingService } from '@avabooking/features/bookings/BookingService';
-import { authenticateRequest, handleAPIError, sendSuccess, validateRequired } from '../../_utils';
-import type { AuthenticatedUser } from '../../_utils';
+import {
+  handleAPIError,
+  sendSuccess,
+  validateRequired,
+  requireAPIAuth,
+  verifyTenantIsolation,
+  type AuthenticatedContext,
+} from '../../_utils';
 
-function canUpdateBookingStatus(user: AuthenticatedUser, booking: { tenantId: string; clientId: string }): boolean {
+function canUpdateBookingStatus(
+  user: AuthenticatedContext,
+  booking: { tenantId: string; clientId: string }
+): boolean {
   if (user.tenantId !== booking.tenantId) {
     return false;
   }
@@ -20,7 +31,7 @@ function canUpdateBookingStatus(user: AuthenticatedUser, booking: { tenantId: st
     return true;
   }
 
-  return booking.clientId === user.id;
+  return booking.clientId === user.userId;
 }
 
 export default async function handler(
@@ -33,16 +44,8 @@ export default async function handler(
       return;
     }
 
-    const user = await authenticateRequest(req);
-    if (!user) {
-      res.status(401).json({
-        error: {
-          code: 'UNAUTHORIZED',
-          message: 'Authentication required',
-        },
-      });
-      return;
-    }
+    // Require authentication (Requirement 7.2)
+    const session = await requireAPIAuth(req);
 
     const { id } = req.query;
     if (!id || typeof id !== 'string') {
@@ -67,7 +70,10 @@ export default async function handler(
       return;
     }
 
-    if (!canUpdateBookingStatus(user, booking)) {
+    // Verify tenant isolation (Requirement 6.2)
+    verifyTenantIsolation(session, booking.tenantId);
+
+    if (!canUpdateBookingStatus(session, booking)) {
       res.status(403).json({
         error: {
           code: 'FORBIDDEN',

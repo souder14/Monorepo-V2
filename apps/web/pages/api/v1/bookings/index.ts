@@ -3,6 +3,8 @@
  * 
  * POST /api/v1/bookings - Create a new booking
  * GET /api/v1/bookings - List bookings with filters
+ * 
+ * Implements Requirements 7.2, 6.2: API authentication and tenant isolation
  */
 
 import type { NextApiRequest, NextApiResponse } from 'next';
@@ -10,7 +12,14 @@ import { prisma } from '@avabooking/db';
 import { BookingRepository } from '@avabooking/features/bookings/BookingRepository';
 import { BookingService } from '@avabooking/features/bookings/BookingService';
 import type { BookingFilter, BookingStatus } from '@avabooking/features/bookings/types';
-import { handleAPIError, sendSuccess, validateRequired, parseDate, extractTenantId } from '../_utils';
+import {
+  handleAPIError,
+  sendSuccess,
+  validateRequired,
+  parseDate,
+  requireAPIAuth,
+  verifyTenantIsolation,
+} from '../_utils';
 
 /**
  * Valid booking status values
@@ -50,16 +59,25 @@ export default async function handler(
 /**
  * POST /api/v1/bookings
  * Create a new booking
+ * Requires authentication (Requirement 7.2)
  */
 async function handleCreate(req: NextApiRequest, res: NextApiResponse): Promise<void> {
+  // Require authentication (Requirement 7.2)
+  const session = await requireAPIAuth(req);
+
   const body = req.body as Record<string, unknown>;
 
   // Validate required fields
   validateRequired(body, ['tenantId', 'clientId', 'serviceId', 'startTime']);
 
+  const requestedTenantId = body.tenantId as string;
+
+  // Verify tenant isolation (Requirement 6.2)
+  verifyTenantIsolation(session, requestedTenantId);
+
   // Parse input
   const input = {
-    tenantId: body.tenantId as string,
+    tenantId: requestedTenantId,
     clientId: body.clientId as string,
     serviceId: body.serviceId as string,
     startTime: parseDate(body.startTime),
@@ -83,19 +101,14 @@ async function handleCreate(req: NextApiRequest, res: NextApiResponse): Promise<
 /**
  * GET /api/v1/bookings
  * List bookings with optional filters
+ * Requires authentication (Requirement 7.2)
  */
 async function handleList(req: NextApiRequest, res: NextApiResponse): Promise<void> {
-  // Extract tenant ID
-  const tenantId = extractTenantId(req);
-  if (!tenantId) {
-    res.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'Tenant ID is required',
-      },
-    });
-    return;
-  }
+  // Require authentication (Requirement 7.2)
+  const session = await requireAPIAuth(req);
+
+  // Use authenticated user's tenant ID for isolation (Requirement 6.2)
+  const tenantId = session.tenantId;
 
   // Build filter
   const filter: BookingFilter = {

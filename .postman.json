@@ -53,6 +53,49 @@
       "body": "csrfToken={{csrfToken}}"
     },
     {
+      "name": "Signup - Create Account",
+      "method": "POST",
+      "endpoint": "/api/auth/signup",
+      "description": "Create a new tenant and admin user account",
+      "queryParams": {},
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "businessName": "Test Business",
+        "slug": "test-business",
+        "email": "newuser@example.com",
+        "password": "testpassword123"
+      }
+    },
+    {
+      "name": "Forgot Password",
+      "method": "POST",
+      "endpoint": "/api/auth/forgot-password",
+      "description": "Request password reset token",
+      "queryParams": {},
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "email": "{{testEmail}}"
+      }
+    },
+    {
+      "name": "Reset Password",
+      "method": "POST",
+      "endpoint": "/api/auth/reset-password",
+      "description": "Reset password with token",
+      "queryParams": {},
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "token": "{{resetToken}}",
+        "password": "newpassword123"
+      }
+    },
+    {
       "name": "Get Availability",
       "method": "GET",
       "endpoint": "/api/v1/availability",
@@ -228,6 +271,7 @@
     "testEmail": "test@example.com",
     "testPassword": "testpassword123",
     "testTenantSlug": "test-tenant",
-    "csrfToken": ""
+    "csrfToken": "",
+    "resetToken": ""
   }
 }

@@ -3,6 +3,8 @@
  * 
  * POST /api/v1/services - Create a new service
  * GET /api/v1/services - List services with filters
+ * 
+ * Implements Requirements 7.2, 6.2: API authentication and tenant isolation
  */
 
 import type { NextApiRequest, NextApiResponse } from 'next';
@@ -10,7 +12,14 @@ import { prisma } from '@avabooking/db';
 import { ServiceRepository } from '@avabooking/features/services/ServiceRepository';
 import { ServiceService } from '@avabooking/features/services/ServiceService';
 import type { CreateServiceInput } from '@avabooking/features/services/types';
-import { handleAPIError, sendSuccess, validateRequired, extractTenantId } from '../_utils';
+import {
+  handleAPIError,
+  sendSuccess,
+  validateRequired,
+  requireAPIAuth,
+  requireAPIAuthWithRole,
+  verifyTenantIsolation,
+} from '../_utils';
 
 export default async function handler(
   req: NextApiRequest,
@@ -32,16 +41,25 @@ export default async function handler(
 /**
  * POST /api/v1/services
  * Create a new service
+ * Requires admin or staff role (Requirement 7.2, 7.3)
  */
 async function handleCreate(req: NextApiRequest, res: NextApiResponse): Promise<void> {
+  // Require authentication with staff role (Requirements 7.2, 7.3)
+  const session = await requireAPIAuthWithRole(req, 'staff');
+
   const body = req.body as Record<string, unknown>;
 
   // Validate required fields
   validateRequired(body, ['tenantId', 'name', 'durationMinutes', 'price']);
 
+  const requestedTenantId = body.tenantId as string;
+
+  // Verify tenant isolation (Requirement 6.2)
+  verifyTenantIsolation(session, requestedTenantId);
+
   // Parse input
   const input: CreateServiceInput = {
-    tenantId: body.tenantId as string,
+    tenantId: requestedTenantId,
     name: body.name as string,
     durationMinutes: Number(body.durationMinutes),
     price: Number(body.price),
@@ -68,19 +86,14 @@ async function handleCreate(req: NextApiRequest, res: NextApiResponse): Promise<
 /**
  * GET /api/v1/services
  * List services with optional filters
+ * Requires authentication (Requirement 7.2)
  */
 async function handleList(req: NextApiRequest, res: NextApiResponse): Promise<void> {
-  // Extract tenant ID
-  const tenantId = extractTenantId(req);
-  if (!tenantId) {
-    res.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'Tenant ID is required',
-      },
-    });
-    return;
-  }
+  // Require authentication (Requirement 7.2)
+  const session = await requireAPIAuth(req);
+
+  // Use authenticated user's tenant ID for isolation (Requirement 6.2)
+  const tenantId = session.tenantId;
 
   // Create service instances
   const serviceRepo = new ServiceRepository(prisma);

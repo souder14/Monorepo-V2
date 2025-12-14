@@ -2,13 +2,15 @@
  * Availability API Route
  * 
  * GET /api/v1/availability - Get available time slots
+ * 
+ * Implements Requirements 7.2, 6.2: API authentication and tenant isolation
  */
 
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@avabooking/db';
 import { AvailabilityService } from '@avabooking/features/availability/AvailabilityService';
 import type { AvailabilityQuery } from '@avabooking/features/availability/types';
-import { handleAPIError, sendSuccess, parseDate, extractTenantId } from '../_utils';
+import { handleAPIError, sendSuccess, parseDate, requireAPIAuth } from '../_utils';
 
 export default async function handler(
   req: NextApiRequest,
@@ -29,31 +31,19 @@ export default async function handler(
 /**
  * GET /api/v1/availability
  * Get available time slots for a service on a specific date
+ * Requires authentication (Requirement 7.2)
  * 
  * Query parameters:
- * - tenantId: Tenant UUID (required, or from subdomain)
  * - serviceId: Service UUID (required)
  * - date: Date string (required)
  * - staffId: Staff UUID (optional)
  */
 async function handleGetAvailability(req: NextApiRequest, res: NextApiResponse): Promise<void> {
-  // Extract tenant ID
-  let tenantId = extractTenantId(req);
-  
-  // Allow override from query parameter
-  if (req.query.tenantId && typeof req.query.tenantId === 'string') {
-    tenantId = req.query.tenantId;
-  }
+  // Require authentication (Requirement 7.2)
+  const session = await requireAPIAuth(req);
 
-  if (!tenantId) {
-    res.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'Tenant ID is required',
-      },
-    });
-    return;
-  }
+  // Use authenticated user's tenant ID for isolation (Requirement 6.2)
+  const tenantId = session.tenantId;
 
   // Validate required parameters
   if (!req.query.serviceId || typeof req.query.serviceId !== 'string') {

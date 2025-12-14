@@ -37,8 +37,8 @@ const Identity: React.FC<IdentityProps> = ({ isActive, onNext, initialData }) =>
             return;
         }
 
-        if (password.length < 6) {
-            setError('Password must be at least 6 characters');
+        if (password.length < 8) {
+            setError('Password must be at least 8 characters');
             return;
         }
 
@@ -51,9 +51,40 @@ const Identity: React.FC<IdentityProps> = ({ isActive, onNext, initialData }) =>
                 throw new Error('Unable to generate a valid business slug. Please adjust your business name.');
             }
 
-            // Mock sign up delay
-            await new Promise(r => setTimeout(r, 800));
+            // Create tenant and user via API
+            const response = await fetch('/api/auth/signup', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    businessName,
+                    slug,
+                    email,
+                    password,
+                }),
+            });
 
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || 'Failed to create account');
+            }
+
+            // Auto-login after successful signup (Requirement 1.5)
+            // The API will have created the user, now we sign them in
+            const { signIn } = await import('next-auth/react');
+            const signInResult = await signIn('credentials', {
+                email,
+                password,
+                redirect: false,
+            });
+
+            if (signInResult?.error) {
+                throw new Error('Account created but login failed. Please try logging in manually.');
+            }
+
+            // Proceed to onboarding
             onNext({
                 businessName,
                 slug

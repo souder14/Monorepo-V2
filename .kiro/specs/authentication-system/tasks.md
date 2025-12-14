@@ -330,31 +330,55 @@
     - Handle null session gracefully
     - _Requirements: 8.2, 8.4_
 
-- [ ] 14. Update UI pages to use real authentication
-  - [ ] 14.1 Update login page
+- [x] 14. Update UI pages to use real authentication
+
+
+
+
+
+  - [x] 14.1 Update login page
+
+
     - Replace mock login with NextAuth signIn
     - Handle error states from authentication
     - Redirect to tenant dashboard on success
     - _Requirements: 2.1, 2.4_
-  - [ ] 14.2 Update signup page
+  - [x] 14.2 Update signup page
+
+
     - Call AuthService.createUser on form submit
     - Auto-login after successful signup
     - _Requirements: 1.1, 1.5_
-  - [ ] 14.3 Update password reset pages
+  - [x] 14.3 Update password reset pages
+
+
     - Implement forgot password form
     - Implement reset password form with token validation
     - _Requirements: 4.1, 4.3, 4.4_
-  - [ ] 14.4 Add Google OAuth button to login page
+  - [x] 14.4 Add Google OAuth button to login page
+
+
     - Add "Sign in with Google" button
     - Handle OAuth callback errors
     - _Requirements: 3.1, 3.5_
 
-- [ ] 15. Wire up protected routes
-  - [ ] 15.1 Apply middleware to dashboard routes
+- [x] 15. Wire up protected routes
+
+
+
+
+
+
+
+  - [x] 15.1 Apply middleware to dashboard routes
+
+
     - Protect /[tenant]/dashboard routes
     - Redirect to login if unauthenticated
     - _Requirements: 7.1_
-  - [ ] 15.2 Update API routes with authentication
+  - [x] 15.2 Update API routes with authentication
+
+
     - Add session validation to existing API routes
     - Ensure tenant isolation in API responses
     - _Requirements: 7.2, 6.2_

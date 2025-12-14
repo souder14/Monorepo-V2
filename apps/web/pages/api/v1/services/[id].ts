@@ -4,6 +4,8 @@
  * GET /api/v1/services/[id] - Get service by ID
  * PATCH /api/v1/services/[id] - Update service
  * DELETE /api/v1/services/[id] - Delete service
+ * 
+ * Implements Requirements 7.2, 6.2: API authentication and tenant isolation
  */
 
 import type { NextApiRequest, NextApiResponse } from 'next';
@@ -12,14 +14,19 @@ import { ServiceRepository } from '@avabooking/features/services/ServiceReposito
 import { ServiceService } from '@avabooking/features/services/ServiceService';
 import type { Service } from '@avabooking/features/services/types';
 import type { UpdateServiceInput } from '@avabooking/features/services/types';
-import { authenticateRequest, handleAPIError, sendSuccess } from '../_utils';
-import type { AuthenticatedUser } from '../_utils';
+import {
+  handleAPIError,
+  sendSuccess,
+  requireAPIAuth,
+  verifyTenantIsolation,
+  type AuthenticatedContext,
+} from '../_utils';
 
-function canReadService(user: AuthenticatedUser, service: Service): boolean {
+function canReadService(user: AuthenticatedContext, service: Service): boolean {
   return user.tenantId === service.tenantId;
 }
 
-function canManageService(user: AuthenticatedUser, service: Service): boolean {
+function canManageService(user: AuthenticatedContext, service: Service): boolean {
   if (user.tenantId !== service.tenantId) {
     return false;
   }
@@ -37,16 +44,8 @@ export default async function handler(
       return;
     }
 
-    const user = await authenticateRequest(req);
-    if (!user) {
-      res.status(401).json({
-        error: {
-          code: 'UNAUTHORIZED',
-          message: 'Authentication required',
-        },
-      });
-      return;
-    }
+    // Require authentication (Requirement 7.2)
+    const session = await requireAPIAuth(req);
 
     const { id } = req.query;
     if (!id || typeof id !== 'string') {
@@ -72,8 +71,11 @@ export default async function handler(
       return;
     }
 
+    // Verify tenant isolation (Requirement 6.2)
+    verifyTenantIsolation(session, service.tenantId);
+
     if (req.method === 'GET') {
-      if (!canReadService(user, service)) {
+      if (!canReadService(session, service)) {
         res.status(403).json({
           error: {
             code: 'FORBIDDEN',
@@ -83,11 +85,11 @@ export default async function handler(
         return;
       }
 
-      await handleGet(req, res, user, service);
+      await handleGet(req, res, session, service);
       return;
     }
 
-    if (!canManageService(user, service)) {
+    if (!canManageService(session, service)) {
       res.status(403).json({
         error: {
           code: 'FORBIDDEN',
@@ -98,11 +100,11 @@ export default async function handler(
     }
 
     if (req.method === 'PATCH') {
-      await handleUpdate(req, res, user, id);
+      await handleUpdate(req, res, session, id);
       return;
     }
 
-    await handleDelete(req, res, user, id);
+    await handleDelete(req, res, session, id);
   } catch (error) {
     handleAPIError(error, res);
   }
@@ -115,7 +117,7 @@ export default async function handler(
 async function handleGet(
   _req: NextApiRequest,
   res: NextApiResponse,
-  _user: AuthenticatedUser,
+  _user: AuthenticatedContext,
   service: Service
 ): Promise<void> {
   sendSuccess(res, service);
@@ -128,7 +130,7 @@ async function handleGet(
 async function handleUpdate(
   req: NextApiRequest,
   res: NextApiResponse,
-  _user: AuthenticatedUser,
+  _user: AuthenticatedContext,
   serviceId: string
 ): Promise<void> {
   const body = req.body as Record<string, unknown>;
@@ -184,7 +186,7 @@ async function handleUpdate(
 async function handleDelete(
   _req: NextApiRequest,
   res: NextApiResponse,
-  _user: AuthenticatedUser,
+  _user: AuthenticatedContext,
   serviceId: string
 ): Promise<void> {
   // Create service instances

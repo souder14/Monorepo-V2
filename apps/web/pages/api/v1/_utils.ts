@@ -2,12 +2,24 @@
  * Utility functions for REST API routes
  * 
  * Provides error handling and response formatting
+ * Implements Requirements 7.2, 6.2 for API authentication and tenant isolation
  */
 
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { createHmac, timingSafeEqual } from 'crypto';
+import { getToken } from 'next-auth/jwt';
 import { prisma } from '@avabooking/db';
 import { ErrorWithCode } from '@avabooking/features/shared/errors';
+import {
+  requireAuth,
+  requireAuthWithRole,
+  type AuthenticatedContext,
+} from '@avabooking/features/auth/RouteProtection';
+import {
+  verifyUserTenantAccess,
+  type AuthUser,
+} from '@avabooking/features/auth/TenantVerification';
+import type { UserRole } from '@avabooking/features/users/types';
 
 type SanitizedError = {
   name: string;
@@ -166,6 +178,77 @@ function extractBearerToken(req: NextApiRequest): string | null {
   }
 
   return token;
+}
+
+/**
+ * Get authenticated session from NextAuth JWT
+ * Implements Requirement 7.2: API route authentication
+ */
+export async function getAuthenticatedSession(
+  req: NextApiRequest
+): Promise<AuthenticatedContext | null> {
+  const token = await getToken({
+    req,
+    secret: process.env.NEXTAUTH_SECRET,
+  });
+
+  if (!token) {
+    return null;
+  }
+
+  // Extract user data from JWT token
+  return {
+    userId: token.id as string,
+    email: token.email as string,
+    role: token.role as UserRole,
+    tenantId: token.tenantId as string,
+    tenantSlug: token.tenantSlug as string,
+  };
+}
+
+/**
+ * Require authentication for an API route
+ * Implements Requirement 7.2: Return 401 for unauthenticated requests
+ */
+export async function requireAPIAuth(
+  req: NextApiRequest
+): Promise<AuthenticatedContext> {
+  const session = await getAuthenticatedSession(req);
+  return requireAuth(session);
+}
+
+/**
+ * Require authentication and specific role for an API route
+ * Implements Requirements 7.2, 7.3: Return 401/403 for unauthorized requests
+ */
+export async function requireAPIAuthWithRole(
+  req: NextApiRequest,
+  role: UserRole
+): Promise<AuthenticatedContext> {
+  const session = await getAuthenticatedSession(req);
+  return requireAuthWithRole(session, role);
+}
+
+/**
+ * Verify tenant isolation for API requests
+ * Implements Requirement 6.2: Ensure tenant isolation in API responses
+ */
+export function verifyTenantIsolation(
+  session: AuthenticatedContext,
+  requestedTenantId: string
+): void {
+  const authUser: AuthUser = {
+    id: session.userId,
+    email: session.email,
+    firstName: null,
+    lastName: null,
+    role: session.role,
+    tenantId: session.tenantId,
+    tenantSlug: session.tenantSlug,
+    tenantName: '',
+  };
+
+  verifyUserTenantAccess(authUser, requestedTenantId);
 }
 
 export async function authenticateRequest(req: NextApiRequest): Promise<AuthenticatedUser | null> {

@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Sparkles, AlertCircle, CheckCircle2, Mail } from 'lucide-react';
-import { resetPassword } from '@/lib/auth';
 
 export default function ForgotPasswordPage() {
     const [email, setEmail] = useState('');
@@ -22,11 +21,27 @@ export default function ForgotPasswordPage() {
         setError(null);
 
         try {
-            await resetPassword(email);
+            // Call real API endpoint (Requirement 4.1)
+            const response = await fetch('/api/auth/forgot-password', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ email }),
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || 'Failed to send reset email');
+            }
+
+            // Always show success to prevent enumeration (Requirement 4.2)
             setSuccess(true);
         } catch (err: any) {
             console.error(err);
-            setError(err.message || 'Failed to send reset email. Please try again.');
+            // Show generic error
+            setError('Failed to send reset email. Please try again.');
         } finally {
             setLoading(false);
         }
