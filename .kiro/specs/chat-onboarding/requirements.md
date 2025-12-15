@@ -21,12 +21,12 @@ This document specifies the requirements for a fully chat-based onboarding UI th
 
 ## Data Structures
 
-The following TypeScript interfaces define the data structures used for Gemini structured outputs and throughout the onboarding flow:
+The following TypeScript interfaces define the data structures used for structured outputs and throughout the onboarding flow:
 
 ```typescript
 /**
  * Represents a single day's schedule.
- * Used as the responseSchema for Gemini schedule parsing.
+ * Used as the responseSchema for structured output parsing.
  */
 interface DaySchedule {
   dayOfWeek: string;      // "Monday", "Tuesday", etc.
@@ -37,7 +37,7 @@ interface DaySchedule {
 
 /**
  * Represents a service offered by the business.
- * Used as the responseSchema for Gemini service parsing.
+ * Used as the responseSchema for structured output parsing.
  */
 interface ServiceItem {
   name: string;           // Service name (e.g., "Haircut", "Color Treatment")
@@ -46,7 +46,7 @@ interface ServiceItem {
 }
 ```
 
-These interfaces are referenced in Requirements 5, 6, 13, and 14 for Gemini structured outputs and data persistence.
+These interfaces are referenced in Requirements 3, 4, 10, and 11 for structured outputs and data persistence.
 
 ## Requirements
 
@@ -87,7 +87,7 @@ These interfaces are referenced in Requirements 5, 6, 13, and 14 for Gemini stru
 3. WHEN calling the LLM_Provider for schedule parsing THEN the system SHALL request structured output matching the DaySchedule TypeScript interface
 4. WHEN schedule parsing succeeds THEN the Chat_Interface SHALL display an Interactive_Card showing the interpreted schedule
 5. WHEN schedule parsing fails THEN the system SHALL ask the user to rephrase with example formats
-6. WHEN the schedule Interactive_Card is displayed THEN the user SHALL be able to toggle days open/closed
+6. WHEN the schedule Interactive_Card is displayed THEN the user SHALL be able to toggle days open or closed
 7. WHEN the schedule Interactive_Card is displayed THEN the user SHALL be able to edit opening and closing times
 8. WHEN the user confirms the schedule THEN the system SHALL persist the availability data to the tenant
 
