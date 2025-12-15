@@ -10,6 +10,8 @@
  */
 export const DAY_SCHEDULE_SCHEMA = {
   type: 'array',
+  minItems: 7,
+  maxItems: 7,
   items: {
     type: 'object',
     properties: {
@@ -18,8 +20,8 @@ export const DAY_SCHEDULE_SCHEMA = {
         enum: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
       },
       isOpen: { type: 'boolean' },
-      openTime: { type: 'string', pattern: '^[0-2][0-9]:[0-5][0-9]$' },
-      closeTime: { type: 'string', pattern: '^[0-2][0-9]:[0-5][0-9]$' }
+      openTime: { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' },
+      closeTime: { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
     },
     required: ['dayOfWeek', 'isOpen']
   }

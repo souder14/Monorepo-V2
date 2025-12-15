@@ -339,6 +339,20 @@ describe('LLM Response Validation Property', () => {
       { numRuns: 100 }
     );
   });
+
+  it('should correctly extract JSON when text contains brackets in strings before the array', () => {
+    /**
+     * Feature: chat-onboarding, Property 28: LLM response validation
+     * The parser should ignore brackets inside strings outside the JSON array.
+     */
+    const text = 'Services: "Haircut [30min]" data: [{"name":"Haircut","price":25,"durationMinutes":30}]';
+    const parsed = safeJsonParse(text);
+    const result = validateServiceItemArray(parsed);
+    
+    expect(result).toHaveLength(1);
+    expect(result[0].name).toBe('Haircut');
+    expect(result[0].durationMinutes).toBe(30);
+  });
 });
 
 

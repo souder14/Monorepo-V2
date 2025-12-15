@@ -15,10 +15,12 @@ export class OpenRouterProvider implements LLMProvider {
   private apiKey: string;
   private model: string;
   private baseUrl: string;
+  private timeout: number;
 
   constructor(config: LLMProviderConfig) {
     this.apiKey = config.apiKey;
     this.model = config.model ?? 'google/gemini-2.0-flash-exp:free';
+    this.timeout = config.timeout ?? 10000; // Default 10s
     this.baseUrl = 'https://openrouter.ai/api/v1';
   }
 
@@ -87,35 +89,49 @@ export class OpenRouterProvider implements LLMProvider {
       response_format: { type: 'json_object' }
     };
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${this.apiKey}`,
-        'HTTP-Referer': 'https://avabooking.com',
-        'X-Title': 'AvaBooking Onboarding'
-      },
-      body: JSON.stringify(requestBody)
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), this.timeout);
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new LLMParseError(`OpenRouter API error: ${response.status} - ${errorText}`);
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.apiKey}`,
+          'HTTP-Referer': 'https://avabooking.com',
+          'X-Title': 'AvaBooking Onboarding'
+        },
+        body: JSON.stringify(requestBody),
+        signal: controller.signal
+      });
+
+      clearTimeout(timeoutId);
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new LLMParseError(`OpenRouter API error: ${response.status} - ${errorText}`);
+      }
+
+      const data = await response.json() as {
+        choices?: Array<{
+          message?: {
+            content?: string;
+          };
+        }>;
+      };
+
+      const text = data.choices?.[0]?.message?.content;
+      if (!text) {
+        throw new LLMParseError('Empty response from OpenRouter API');
+      }
+
+      return text;
+    } catch (error) {
+      clearTimeout(timeoutId);
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new LLMParseError(`Request timed out after ${this.timeout / 1000} seconds. Please try again.`);
+      }
+      throw error;
     }
-
-    const data = await response.json() as {
-      choices?: Array<{
-        message?: {
-          content?: string;
-        };
-      }>;
-    };
-
-    const text = data.choices?.[0]?.message?.content;
-    if (!text) {
-      throw new LLMParseError('Empty response from OpenRouter API');
-    }
-
-    return text;
   }
 }

@@ -36,6 +36,7 @@ export interface LLMProvider {
 export interface LLMProviderConfig {
   apiKey: string;
   model?: string;
+  timeout?: number; // Request timeout in milliseconds
 }
 
 /**

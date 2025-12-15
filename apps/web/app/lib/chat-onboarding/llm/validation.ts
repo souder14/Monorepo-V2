@@ -106,8 +106,7 @@ export function validateDayScheduleArray(data: unknown): DaySchedule[] {
     result.push({
       dayOfWeek: item.dayOfWeek,
       isOpen: item.isOpen,
-      ...(item.isOpen && item.openTime ? { openTime: item.openTime } : {}),
-      ...(item.isOpen && item.closeTime ? { closeTime: item.closeTime } : {})
+      ...(item.isOpen ? { openTime: item.openTime, closeTime: item.closeTime } : {})
     });
   }
 
@@ -149,18 +148,75 @@ export function validateServiceItemArray(data: unknown): ServiceItem[] {
 }
 
 /**
+ * Helper to extract the first JSON array from text using bracket counting
+ */
+function extractJsonArray(text: string): string | null {
+  let startIndex = -1;
+  let bracketCount = 0;
+  let inString = false;
+  let isEscaped = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+
+    if (isEscaped) {
+      isEscaped = false;
+      continue;
+    }
+
+    if (char === '\\') {
+      isEscaped = true;
+      continue;
+    }
+
+    if (char === '"') {
+      inString = !inString;
+      continue;
+    }
+
+    if (!inString) {
+      if (char === '[') {
+        if (bracketCount === 0) {
+          startIndex = i;
+        }
+        bracketCount++;
+      } else if (char === ']') {
+        if (bracketCount > 0) {
+          bracketCount--;
+          if (bracketCount === 0 && startIndex !== -1) {
+            return text.substring(startIndex, i + 1);
+          }
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
  * Safely parses JSON and returns the parsed value or throws LLMParseError
  */
 export function safeJsonParse(text: string): unknown {
   try {
-    // Try to extract JSON from the response if it contains extra text
-    const jsonMatch = text.match(/\[[\s\S]*\]/);
-    const jsonStr = jsonMatch ? jsonMatch[0] : text;
-    return JSON.parse(jsonStr);
-  } catch (error) {
+    // First try parsing the trimmed text directly
+    return JSON.parse(text.trim());
+  } catch {
+    // If that fails, try extracting the first JSON array
+    const extracted = extractJsonArray(text);
+    if (extracted) {
+      try {
+        return JSON.parse(extracted);
+      } catch (error) {
+        throw new LLMParseError(
+          'Failed to parse extracted JSON from LLM response.',
+          error
+        );
+      }
+    }
+    
     throw new LLMParseError(
-      'Failed to parse LLM response as JSON. Please try rephrasing your input.',
-      error
+      'Failed to parse LLM response as JSON. Please try rephrasing your input.'
     );
   }
 }

@@ -79,12 +79,19 @@ export interface OnboardingState {
  * Represents a single day's schedule
  * Used for schedule parsing and display
  */
-export interface DaySchedule {
-  dayOfWeek: string;      // "Monday", "Tuesday", etc.
-  isOpen: boolean;        // Whether the business is open on this day
-  openTime?: string;      // Opening time in "HH:MM" 24-hour format (optional if closed)
-  closeTime?: string;     // Closing time in "HH:MM" 24-hour format (optional if closed)
-}
+export type DaySchedule = 
+  | {
+      dayOfWeek: string;      // "Monday", "Tuesday", etc.
+      isOpen: true;           // Business is open
+      openTime: string;       // Opening time in "HH:MM" 24-hour format
+      closeTime: string;      // Closing time in "HH:MM" 24-hour format
+    }
+  | {
+      dayOfWeek: string;      // "Monday", "Tuesday", etc.
+      isOpen: false;          // Business is closed
+      openTime?: never;       // No opening time when closed
+      closeTime?: never;      // No closing time when closed
+    };
 
 /**
  * Represents a service offered by the business
