@@ -80,28 +80,51 @@
     - **Property 30: Parse requests include examples**
     - **Validates: Requirements 11.8**
 
-- [ ] 2. Create pretty printer and serialization utilities
-  - [ ] 2.1 Implement PrettyPrinter class
+- [-] 2. Create pretty printer and serialization utilities
+
+
+  - [x] 2.1 Implement PrettyPrinter class
+
+
     - Create formatSchedule method for DaySchedule arrays
     - Create formatServices method for ServiceItem arrays
     - Ensure output is human-readable
     - _Requirements: 12.1, 12.2_
 
-  - [ ] 2.2 Implement MessageSerializer class
+  - [x] 2.2 Implement MessageSerializer class
+
+
     - Create serialize method for Message objects
     - Create deserialize method for JSON strings
     - Handle metadata serialization
     - _Requirements: 10.1, 10.2_
 
-  - [ ] 2.3 Write property test for message serialization round-trip
+  - [x] 2.3 Write property test for message serialization round-trip
+
+
     - **Property 27: Message serialization round-trip**
     - **Validates: Requirements 10.3**
 
-  - [ ] 2.4 Write property test for schedule format-parse round-trip
+  - [x] 2.4 Write property test for schedule format-parse round-trip
+
+
+
+
+
+
+
+
+
+
+
     - **Property 31: Schedule format-parse round-trip**
     - **Validates: Requirements 12.3**
 
   - [ ] 2.5 Write property test for service format-parse round-trip
+
+
+
+
     - **Property 32: Service format-parse round-trip**
     - **Validates: Requirements 12.4**
 
