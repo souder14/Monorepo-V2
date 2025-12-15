@@ -119,10 +119,10 @@ export class AuthRepository implements IAuthRepository {
    * @returns User with auth data or null
    */
   async findUserByEmail(email: string, tenantId?: string): Promise<UserWithAuth | null> {
-    // When tenantId is provided, use findUnique with compound key for better performance
+    // When tenantId is provided, use findFirst with precise filtering which uses the unique index
     if (tenantId) {
-      const user = await this.prisma.user.findUnique({
-        where: { tenantId_email: { tenantId, email } },
+      const user = await this.prisma.user.findFirst({
+        where: { tenantId, email },
         select: userWithAuthSelect,
       });
       if (!user) return null;

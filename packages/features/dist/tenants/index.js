@@ -103,13 +103,12 @@ var TenantRepository = class {
    * @returns Updated tenant
    */
   async update(id, data) {
-    const updateData = {
-      ...data.businessName !== void 0 && { businessName: data.businessName },
-      ...data.settings !== void 0 && { settings: data.settings },
-      ...data.aiConfig !== void 0 && { aiConfig: data.aiConfig },
-      ...data.aiCredits !== void 0 && { aiCredits: data.aiCredits },
-      ...data.isActive !== void 0 && { isActive: data.isActive }
-    };
+    const updateData = {};
+    if (data.businessName !== void 0) updateData.businessName = data.businessName;
+    if (data.settings !== void 0) updateData.settings = data.settings;
+    if (data.aiConfig !== void 0) updateData.aiConfig = data.aiConfig;
+    if (data.aiCredits !== void 0) updateData.aiCredits = data.aiCredits;
+    if (data.isActive !== void 0) updateData.isActive = data.isActive;
     const tenant = await this.prisma.tenant.update({
       where: { id },
       data: updateData,

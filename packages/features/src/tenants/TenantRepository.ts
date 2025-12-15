@@ -5,7 +5,8 @@
  * Uses select instead of include for performance and security.
  */
 
-import type { PrismaClient, Prisma } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type {
   Tenant,
   CreateTenantInput,
@@ -86,8 +87,8 @@ export class TenantRepository implements ITenantRepository {
         slug: data.slug,
         businessName: data.businessName,
         subdomain: data.subdomain,
-        settings: (data.settings ?? {}) as Prisma.InputJsonValue,
-        aiConfig: (data.aiConfig ?? {}) as Prisma.InputJsonValue,
+        settings: data.settings ?? {},
+        aiConfig: data.aiConfig ?? {},
       },
       select: tenantSelect,
     });
@@ -102,13 +103,13 @@ export class TenantRepository implements ITenantRepository {
    * @returns Updated tenant
    */
   async update(id: string, data: UpdateTenantInput): Promise<Tenant> {
-    const updateData: Prisma.TenantUpdateInput = {
-      ...(data.businessName !== undefined && { businessName: data.businessName }),
-      ...(data.settings !== undefined && { settings: data.settings as Prisma.InputJsonValue }),
-      ...(data.aiConfig !== undefined && { aiConfig: data.aiConfig as Prisma.InputJsonValue }),
-      ...(data.aiCredits !== undefined && { aiCredits: data.aiCredits }),
-      ...(data.isActive !== undefined && { isActive: data.isActive }),
-    };
+    const updateData: Record<string, unknown> = {};
+    
+    if (data.businessName !== undefined) updateData.businessName = data.businessName;
+    if (data.settings !== undefined) updateData.settings = data.settings;
+    if (data.aiConfig !== undefined) updateData.aiConfig = data.aiConfig;
+    if (data.aiCredits !== undefined) updateData.aiCredits = data.aiCredits;
+    if (data.isActive !== undefined) updateData.isActive = data.isActive;
 
     const tenant = await this.prisma.tenant.update({
       where: { id },

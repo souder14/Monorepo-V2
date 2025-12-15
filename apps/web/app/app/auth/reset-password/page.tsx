@@ -8,7 +8,7 @@ import { ArrowLeft, Sparkles, AlertCircle, CheckCircle2, Lock } from 'lucide-rea
 export default function ResetPasswordPage() {
     const router = useRouter();
     const searchParams = useSearchParams();
-    const token = searchParams.get('token');
+    const token = searchParams?.get('token') ?? null;
 
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
@@ -20,21 +20,14 @@ export default function ResetPasswordPage() {
 
     useEffect(() => {
         // Validate token on mount (Requirement 4.3)
-        const validateToken = async () => {
+        const validateToken = () => {
             if (!token) {
                 setError('Invalid or missing reset token');
-                setValidatingToken(false);
-                return;
-            }
-
-            try {
+            } else {
                 // Token validation happens on submit, but we check it exists
                 setTokenValid(true);
-            } catch (err) {
-                setError('Invalid or expired reset link');
-            } finally {
-                setValidatingToken(false);
             }
+            setValidatingToken(false);
         };
 
         validateToken();
@@ -61,6 +54,9 @@ export default function ResetPasswordPage() {
         setLoading(true);
         setError(null);
 
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+
         try {
             // Call real API endpoint (Requirements 4.4, 4.5)
             const response = await fetch('/api/auth/reset-password', {
@@ -69,8 +65,10 @@ export default function ResetPasswordPage() {
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify({ token, password }),
+                signal: controller.signal,
             });
 
+            clearTimeout(timeoutId);
             const data = await response.json();
 
             if (!response.ok) {
@@ -78,9 +76,17 @@ export default function ResetPasswordPage() {
             }
 
             setSuccess(true);
-        } catch (err: any) {
-            console.error(err);
-            setError(err.message || 'Failed to update password. Please try again.');
+        } catch (err: unknown) {
+            clearTimeout(timeoutId);
+            if (err instanceof Error && err.name === 'AbortError') {
+                setError('Request timed out. Please try again.');
+            } else if (err instanceof Error) {
+                console.error(err);
+                setError(err.message || 'Failed to update password. Please try again.');
+            } else {
+                console.error(err);
+                setError('Failed to update password. Please try again.');
+            }
         } finally {
             setLoading(false);
         }
