@@ -28,6 +28,10 @@ describe('Tenant Resolution Property', () => {
     },
     create: async () => { throw new Error('Not implemented'); },
     update: async () => { throw new Error('Not implemented'); },
+    updatePhoneNumber: async () => { throw new Error('Not implemented'); },
+    markPhoneVerified: async () => { throw new Error('Not implemented'); },
+    updateDepositPreference: async () => { throw new Error('Not implemented'); },
+    markOnboardingComplete: async () => { throw new Error('Not implemented'); },
   });
 
   // Arbitrary for generating valid tenant data
@@ -42,6 +46,12 @@ describe('Tenant Resolution Property', () => {
     settings: fc.constant({}),
     aiConfig: fc.constant({}),
     aiCredits: fc.integer({ min: 0, max: 10000 }),
+    // Onboarding fields
+    onboardingCompleted: fc.boolean(),
+    onboardingCompletedAt: fc.option(fc.date({ min: new Date('2020-01-01'), max: new Date('2030-01-01') }), { nil: null }),
+    phoneNumber: fc.option(fc.string({ minLength: 10, maxLength: 15 }), { nil: null }),
+    phoneVerified: fc.boolean(),
+    depositEnabled: fc.boolean(),
     createdAt: fc.date({ min: new Date('2020-01-01'), max: new Date('2030-01-01') }),
     updatedAt: fc.date({ min: new Date('2020-01-01'), max: new Date('2030-01-01') }),
   });

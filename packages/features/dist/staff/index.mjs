@@ -101,6 +101,37 @@ var StaffRepository = class {
     return transformStaff(staff);
   }
   /**
+   * Upsert a default staff member
+   * Uses upsert to handle race conditions where default staff might be created concurrently
+   * @param data - Staff creation input
+   * @returns Created or updated staff member
+   */
+  async upsertDefaultStaff(data) {
+    const staff = await this.prisma.staff.upsert({
+      where: {
+        tenantId_email: {
+          tenantId: data.tenantId,
+          email: data.email
+        }
+      },
+      create: {
+        tenantId: data.tenantId,
+        userId: data.userId,
+        name: data.name,
+        email: data.email,
+        phone: data.phone,
+        specialties: data.specialties ?? [],
+        commissionRate: data.commissionRate ?? 0,
+        workingHours: data.workingHours ?? {}
+      },
+      update: {
+        workingHours: data.workingHours ?? {}
+      },
+      select: staffSelect
+    });
+    return transformStaff(staff);
+  }
+  /**
    * Update an existing staff member
    * @param id - Staff UUID
    * @param data - Fields to update

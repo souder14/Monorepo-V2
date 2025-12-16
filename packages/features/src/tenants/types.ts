@@ -20,6 +20,12 @@ export interface Tenant {
   settings: JsonValue;
   aiConfig: JsonValue;
   aiCredits: number;
+  // Onboarding fields
+  onboardingCompleted: boolean;
+  onboardingCompletedAt: Date | null;
+  phoneNumber: string | null;
+  phoneVerified: boolean;
+  depositEnabled: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -55,4 +61,9 @@ export interface ITenantRepository {
   findBySubdomain(subdomain: string): Promise<Tenant | null>;
   create(data: CreateTenantInput): Promise<Tenant>;
   update(id: string, data: UpdateTenantInput): Promise<Tenant>;
+  // Onboarding methods
+  updatePhoneNumber(id: string, phoneNumber: string): Promise<Tenant>;
+  markPhoneVerified(id: string): Promise<Tenant>;
+  updateDepositPreference(id: string, enabled: boolean): Promise<Tenant>;
+  markOnboardingComplete(id: string): Promise<Tenant>;
 }

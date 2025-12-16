@@ -20,14 +20,52 @@ export class MessageSerializer {
    * @returns SerializedMessage with JSON-compatible fields
    */
   static serialize(message: Message): SerializedMessage {
+    const isValidTimestamp = !isNaN(message.timestamp.getTime());
+    if (!isValidTimestamp) {
+      console.warn(`[MessageSerializer] Invalid timestamp for message ${message.id}, using current time fallback.`);
+    }
+
     return {
       id: message.id,
       sender: message.sender,
       type: message.type,
       content: message.content,
-      payload: message.payload !== undefined ? JSON.stringify(message.payload) : null,
-      timestamp: message.timestamp.toISOString(),
+      payload: MessageSerializer.serializePayload(message.payload),
+      timestamp: isValidTimestamp ? message.timestamp.toISOString() : new Date().toISOString(),
     };
+  }
+
+  /**
+   * Safely serializes the payload, handling circular references and BigInts.
+   * BigInts are marked with an 'n' suffix to enable round-trip deserialization.
+   */
+  private static serializePayload(payload: unknown): string | null {
+    if (payload === undefined) {
+      return null;
+    }
+
+    try {
+      return JSON.stringify(payload);
+    } catch (error) {
+      try {
+        const seen = new WeakSet();
+        return JSON.stringify(payload, (_key, value) => {
+          if (typeof value === 'bigint') {
+            return value.toString() + 'n';
+          }
+          if (typeof value === 'object' && value !== null) {
+            if (seen.has(value)) {
+              return '[Circular]';
+            }
+            seen.add(value);
+          }
+          return value;
+        });
+      } catch (retryError) {
+        console.warn('[MessageSerializer] Failed to serialize payload', retryError);
+        return null;
+      }
+    }
   }
 
   /**
@@ -36,18 +74,42 @@ export class MessageSerializer {
    * Converts:
    * - timestamp (ISO 8601 string) → Date
    * - payload (JSON string or null) → parsed object or undefined
+   * - BigInt markers (strings ending with 'n') → BigInt
    * 
    * @param serialized - SerializedMessage to deserialize
    * @returns Message object with restored types
+   * @throws Error if the timestamp is invalid
    */
   static deserialize(serialized: SerializedMessage): Message {
+    let payload: unknown | undefined;
+    
+    if (serialized.payload !== null) {
+      try {
+        payload = JSON.parse(serialized.payload, (_key, value) => {
+          // Restore BigInt from marked strings
+          if (typeof value === 'string' && /^-?\d+n$/.test(value)) {
+            return BigInt(value.slice(0, -1));
+          }
+          return value;
+        });
+      } catch (error) {
+        console.warn(`[MessageSerializer] Failed to parse payload for message ${serialized.id}`, error);
+        payload = undefined;
+      }
+    }
+
+    const timestamp = new Date(serialized.timestamp);
+    if (isNaN(timestamp.getTime())) {
+      throw new Error(`[MessageSerializer] Invalid timestamp for message ${serialized.id}: ${serialized.timestamp}`);
+    }
+
     return {
       id: serialized.id,
       sender: serialized.sender,
       type: serialized.type,
       content: serialized.content,
-      payload: serialized.payload !== null ? JSON.parse(serialized.payload) : undefined,
-      timestamp: new Date(serialized.timestamp),
+      payload,
+      timestamp,
     };
   }
 

@@ -80,7 +80,9 @@
     - **Property 30: Parse requests include examples**
     - **Validates: Requirements 11.8**
 
-- [-] 2. Create pretty printer and serialization utilities
+- [x] 2. Create pretty printer and serialization utilities
+
+
 
 
   - [x] 2.1 Implement PrettyPrinter class
@@ -120,7 +122,12 @@
     - **Property 31: Schedule format-parse round-trip**
     - **Validates: Requirements 12.3**
 
-  - [ ] 2.5 Write property test for service format-parse round-trip
+  - [x] 2.5 Write property test for service format-parse round-trip
+
+
+
+
+
 
 
 
@@ -128,8 +135,15 @@
     - **Property 32: Service format-parse round-trip**
     - **Validates: Requirements 12.4**
 
-- [ ] 3. Extend database schema and create repositories
-  - [ ] 3.1 Update Prisma schema
+- [x] 3. Extend database schema and create repositories
+
+
+
+
+
+
+  - [x] 3.1 Update Prisma schema
+
     - Add onboardingCompleted, onboardingCompletedAt to Tenant model
     - Add phoneNumber, phoneVerified, depositEnabled to Tenant model
     - Create OnboardingSession model with messages JSON field
@@ -137,86 +151,121 @@
     - Run migration
     - _Requirements: 9.2, 2.2, 6.4_
 
-  - [ ] 3.2 Create OnboardingRepository
+
+  - [x] 3.2 Create OnboardingRepository
+
     - Implement saveSession method
     - Implement loadSession method
     - Implement updateStep method
     - Implement markComplete method
     - _Requirements: 9.2_
 
-  - [ ] 3.3 Update TenantRepository
+
+  - [x] 3.3 Update TenantRepository
+
     - Add updatePhoneNumber method
     - Add markPhoneVerified method
     - Add updateDepositPreference method
     - Add markOnboardingComplete method
     - _Requirements: 2.2, 2.6, 6.4, 9.2_
 
-  - [ ] 3.4 Write unit tests for repository methods
+
+  - [x] 3.4 Write unit tests for repository methods
+
     - Test OnboardingRepository CRUD operations
     - Test TenantRepository update methods
     - _Requirements: 2.2, 6.4, 9.2_
 
-- [ ] 4. Implement OnboardingService business logic
-  - [ ] 4.1 Create OnboardingService class
+- [x] 4. Implement OnboardingService business logic
+
+
+
+  - [x] 4.1 Create OnboardingService class
+
+
     - Set up constructor with dependencies (LLMService, repositories)
     - Define state machine transitions
     - _Requirements: 3.2, 4.2_
 
-  - [ ] 4.2 Implement phone verification methods
+
+
+  - [x] 4.2 Implement phone verification methods
     - Create sendVerificationCode method (stub for now)
     - Create verifyCode method
     - Add phone number normalization logic
+
     - _Requirements: 2.2, 2.3_
 
-  - [ ] 4.3 Write property test for phone normalization
+
+  - [x] 4.3 Write property test for phone normalization
     - **Property 2: Phone number normalization consistency**
+
     - **Validates: Requirements 2.2**
 
-  - [ ] 4.4 Implement schedule parsing and persistence
+  - [x] 4.4 Implement schedule parsing and persistence
     - Create parseSchedule method calling LLMService
     - Create saveSchedule method calling AvailabilityRepository
+
     - Handle parsing errors with user-friendly messages
     - _Requirements: 3.2, 3.5, 3.8_
 
-  - [ ] 4.5 Write property test for schedule confirmation persistence
+  - [x] 4.5 Write property test for schedule confirmation persistence
+
     - **Property 9: Schedule confirmation persists data**
     - **Validates: Requirements 3.8**
 
-  - [ ] 4.6 Implement service parsing and persistence
+
+  - [x] 4.6 Implement service parsing and persistence
     - Create parseServices method calling LLMService
     - Create saveServices method calling ServiceRepository
     - Handle parsing errors with user-friendly messages
     - _Requirements: 4.2, 4.5, 4.8_
 
-  - [ ] 4.7 Write property test for service confirmation persistence
+
+  - [x] 4.7 Write property test for service confirmation persistence
+
     - **Property 13: Service confirmation persists data**
     - **Validates: Requirements 4.8**
 
-  - [ ] 4.8 Implement integration OAuth helpers
+
+  - [x] 4.8 Implement integration OAuth helpers
     - Create initiateOAuth method for Instagram, Stripe, Google Calendar
     - Create handleOAuthCallback method
     - _Requirements: 5.4_
 
-  - [ ] 4.9 Implement deposit logic
+
+  - [x] 4.9 Implement deposit logic
     - Create enableDeposits method
     - Check Stripe connection status
     - Update tenant deposit preference
+
     - _Requirements: 6.2, 6.4_
 
-  - [ ] 4.10 Write property test for deposit Stripe dependency
+  - [x] 4.10 Write property test for deposit Stripe dependency
+
     - **Property 17: Deposit enablement conditional on Stripe**
     - **Validates: Requirements 6.2**
 
-  - [ ] 4.11 Implement completion logic
+
+  - [x] 4.11 Implement completion logic
     - Create completeOnboarding method
     - Mark onboarding as finished in database
     - _Requirements: 9.2_
 
-  - [ ] 4.12 Write property test for completion persistence
+
+  - [x] 4.12 Write property test for completion persistence
+
+
     - **Property 26: Completion marks onboarding finished**
     - **Validates: Requirements 9.2**
 
-- [ ] 5. Checkpoint - Ensure all tests pass
+- [x] 5. Checkpoint - Ensure all tests pass
+
+
+
+
+
+
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 6. Build core chat UI components

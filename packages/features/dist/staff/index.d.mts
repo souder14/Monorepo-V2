@@ -89,6 +89,7 @@ interface IStaffRepository {
     findByEmail(tenantId: string, email: string): Promise<Staff | null>;
     findActive(tenantId: string): Promise<Staff[]>;
     create(data: CreateStaffInput): Promise<Staff>;
+    upsertDefaultStaff(data: CreateStaffInput): Promise<Staff>;
     update(id: string, data: UpdateStaffInput): Promise<Staff>;
     delete(id: string): Promise<void>;
 }
@@ -134,6 +135,13 @@ declare class StaffRepository implements IStaffRepository {
      * @returns Created staff member
      */
     create(data: CreateStaffInput): Promise<Staff>;
+    /**
+     * Upsert a default staff member
+     * Uses upsert to handle race conditions where default staff might be created concurrently
+     * @param data - Staff creation input
+     * @returns Created or updated staff member
+     */
+    upsertDefaultStaff(data: CreateStaffInput): Promise<Staff>;
     /**
      * Update an existing staff member
      * @param id - Staff UUID

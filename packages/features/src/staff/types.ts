@@ -95,6 +95,7 @@ export interface IStaffRepository {
   findByEmail(tenantId: string, email: string): Promise<Staff | null>;
   findActive(tenantId: string): Promise<Staff[]>;
   create(data: CreateStaffInput): Promise<Staff>;
+  upsertDefaultStaff(data: CreateStaffInput): Promise<Staff>;
   update(id: string, data: UpdateStaffInput): Promise<Staff>;
   delete(id: string): Promise<void>;
 }

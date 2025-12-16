@@ -2,7 +2,7 @@
  * @avabooking/features - Feature packages
  * 
  * Exports shared utilities, error classes, and types used across
- * all feature packages (bookings, services, users, staff, tenants, availability).
+ * all feature packages (bookings, services, users, staff, tenants, availability, onboarding, auth).
  */
 
 // Re-export shared utilities
@@ -29,3 +29,13 @@ export type {
   ITenantRepository,
 } from './tenants';
 // Note: TenantResolutionContext is exported from auth module
+
+// Re-export onboarding
+export { OnboardingRepository } from './onboarding';
+export type {
+  OnboardingSession,
+  OnboardingStep,
+  CreateOnboardingSessionInput,
+  UpdateOnboardingSessionInput,
+  IOnboardingRepository,
+} from './onboarding';

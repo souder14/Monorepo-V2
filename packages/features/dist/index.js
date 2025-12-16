@@ -43,6 +43,7 @@ __export(index_exports, {
   JwtValidationError: () => JwtValidationError,
   JwtValidator: () => JwtValidator,
   NotFoundError: () => NotFoundError,
+  OnboardingRepository: () => OnboardingRepository,
   ServiceRepository: () => ServiceRepository,
   ServiceService: () => ServiceService,
   StaffRepository: () => StaffRepository,
@@ -2461,6 +2462,37 @@ var StaffRepository = class {
     return transformStaff(staff);
   }
   /**
+   * Upsert a default staff member
+   * Uses upsert to handle race conditions where default staff might be created concurrently
+   * @param data - Staff creation input
+   * @returns Created or updated staff member
+   */
+  async upsertDefaultStaff(data) {
+    const staff = await this.prisma.staff.upsert({
+      where: {
+        tenantId_email: {
+          tenantId: data.tenantId,
+          email: data.email
+        }
+      },
+      create: {
+        tenantId: data.tenantId,
+        userId: data.userId,
+        name: data.name,
+        email: data.email,
+        phone: data.phone,
+        specialties: data.specialties ?? [],
+        commissionRate: data.commissionRate ?? 0,
+        workingHours: data.workingHours ?? {}
+      },
+      update: {
+        workingHours: data.workingHours ?? {}
+      },
+      select: staffSelect
+    });
+    return transformStaff(staff);
+  }
+  /**
    * Update an existing staff member
    * @param id - Staff UUID
    * @param data - Fields to update
@@ -2818,6 +2850,12 @@ var tenantSelect = {
   settings: true,
   aiConfig: true,
   aiCredits: true,
+  // Onboarding fields
+  onboardingCompleted: true,
+  onboardingCompletedAt: true,
+  phoneNumber: true,
+  phoneVerified: true,
+  depositEnabled: true,
   createdAt: true,
   updatedAt: true
 };
@@ -2895,6 +2933,77 @@ var TenantRepository = class {
     const tenant = await this.prisma.tenant.update({
       where: { id },
       data: updateData,
+      select: tenantSelect
+    });
+    return tenant;
+  }
+  /**
+   * Update tenant phone number
+   * @param id - Tenant UUID
+   * @param phoneNumber - Normalized phone number
+   * @returns Updated tenant
+   */
+  async updatePhoneNumber(id, phoneNumber) {
+    const tenant = await this.prisma.tenant.update({
+      where: { id },
+      data: { phoneNumber },
+      select: tenantSelect
+    });
+    return tenant;
+  }
+  /**
+   * Mark tenant phone as verified
+   * @param id - Tenant UUID
+   * @returns Updated tenant
+   */
+  async markPhoneVerified(id) {
+    const current = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { phoneNumber: true }
+    });
+    if (!current?.phoneNumber) {
+      throw new Error("Cannot verify phone number: No phone number set for tenant");
+    }
+    const tenant = await this.prisma.tenant.update({
+      where: { id },
+      data: { phoneVerified: true },
+      select: tenantSelect
+    });
+    return tenant;
+  }
+  /**
+   * Update tenant deposit preference
+   * @param id - Tenant UUID
+   * @param enabled - Whether deposits are enabled
+   * @returns Updated tenant
+   */
+  async updateDepositPreference(id, enabled) {
+    const tenant = await this.prisma.tenant.update({
+      where: { id },
+      data: { depositEnabled: enabled },
+      select: tenantSelect
+    });
+    return tenant;
+  }
+  /**
+   * Mark tenant onboarding as complete
+   * @param id - Tenant UUID
+   * @returns Updated tenant
+   */
+  async markOnboardingComplete(id) {
+    const current = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { onboardingCompleted: true }
+    });
+    const data = {
+      onboardingCompleted: true
+    };
+    if (!current?.onboardingCompleted) {
+      data.onboardingCompletedAt = /* @__PURE__ */ new Date();
+    }
+    const tenant = await this.prisma.tenant.update({
+      where: { id },
+      data,
       select: tenantSelect
     });
     return tenant;
@@ -3024,6 +3133,136 @@ var TenantService = class {
     return this.tenantRepo.update(tenantId, data);
   }
 };
+
+// src/onboarding/OnboardingRepository.ts
+var import_client = require("@prisma/client");
+function toInputJson(value) {
+  if (value === null) {
+    return import_client.Prisma.JsonNull;
+  }
+  return value;
+}
+var onboardingSessionSelect = {
+  id: true,
+  tenantId: true,
+  currentStep: true,
+  messages: true,
+  createdAt: true,
+  updatedAt: true
+};
+function transformSession(raw) {
+  return {
+    ...raw,
+    currentStep: raw.currentStep
+  };
+}
+var OnboardingRepository = class {
+  constructor(prisma) {
+    this.prisma = prisma;
+  }
+  /**
+   * Save a new onboarding session or update existing one
+   * Uses upsert to handle both create and update scenarios
+   * @param data - Session creation input
+   * @returns Created or updated session
+   */
+  async saveSession(data) {
+    const session = await this.prisma.onboardingSession.upsert({
+      where: {
+        tenantId: data.tenantId
+      },
+      create: {
+        tenantId: data.tenantId,
+        currentStep: data.currentStep ?? "WELCOME",
+        messages: data.messages !== void 0 ? toInputJson(data.messages) : []
+      },
+      update: {
+        currentStep: data.currentStep,
+        messages: data.messages !== void 0 ? toInputJson(data.messages) : void 0
+      },
+      select: onboardingSessionSelect
+    });
+    return transformSession(session);
+  }
+  /**
+   * Load an onboarding session for a tenant
+   * @param tenantId - Tenant UUID
+   * @returns Session or null if not found
+   */
+  async loadSession(tenantId) {
+    const session = await this.prisma.onboardingSession.findUnique({
+      where: { tenantId },
+      select: onboardingSessionSelect
+    });
+    if (!session) return null;
+    return transformSession(session);
+  }
+  /**
+   * Update the current step of an onboarding session
+   * @param tenantId - Tenant UUID
+   * @param step - New step
+   * @returns Updated session
+   * @throws Error if session not found
+   */
+  async updateStep(tenantId, step) {
+    try {
+      const session = await this.prisma.onboardingSession.update({
+        where: { tenantId },
+        data: { currentStep: step },
+        select: onboardingSessionSelect
+      });
+      return transformSession(session);
+    } catch (error) {
+      if (error instanceof import_client.Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        throw new Error(`Onboarding session not found for tenant ${tenantId}`);
+      }
+      throw error;
+    }
+  }
+  /**
+   * Update the messages of an onboarding session
+   * @param tenantId - Tenant UUID
+   * @param messages - New messages array
+   * @returns Updated session
+   * @throws Error if session not found
+   */
+  async updateMessages(tenantId, messages) {
+    try {
+      const session = await this.prisma.onboardingSession.update({
+        where: { tenantId },
+        data: { messages: toInputJson(messages) },
+        select: onboardingSessionSelect
+      });
+      return transformSession(session);
+    } catch (error) {
+      if (error instanceof import_client.Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        throw new Error(`Onboarding session not found for tenant ${tenantId}`);
+      }
+      throw error;
+    }
+  }
+  /**
+   * Mark an onboarding session as complete
+   * @param tenantId - Tenant UUID
+   * @returns Updated session
+   * @throws Error if session not found
+   */
+  async markComplete(tenantId) {
+    try {
+      const session = await this.prisma.onboardingSession.update({
+        where: { tenantId },
+        data: { currentStep: "COMPLETE" },
+        select: onboardingSessionSelect
+      });
+      return transformSession(session);
+    } catch (error) {
+      if (error instanceof import_client.Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        throw new Error(`Onboarding session not found for tenant ${tenantId}`);
+      }
+      throw error;
+    }
+  }
+};
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   AuthError,
@@ -3039,6 +3278,7 @@ var TenantService = class {
   JwtValidationError,
   JwtValidator,
   NotFoundError,
+  OnboardingRepository,
   ServiceRepository,
   ServiceService,
   StaffRepository,

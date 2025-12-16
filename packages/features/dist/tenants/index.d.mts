@@ -19,6 +19,11 @@ interface Tenant {
     settings: JsonValue;
     aiConfig: JsonValue;
     aiCredits: number;
+    onboardingCompleted: boolean;
+    onboardingCompletedAt: Date | null;
+    phoneNumber: string | null;
+    phoneVerified: boolean;
+    depositEnabled: boolean;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -51,6 +56,10 @@ interface ITenantRepository {
     findBySubdomain(subdomain: string): Promise<Tenant | null>;
     create(data: CreateTenantInput): Promise<Tenant>;
     update(id: string, data: UpdateTenantInput): Promise<Tenant>;
+    updatePhoneNumber(id: string, phoneNumber: string): Promise<Tenant>;
+    markPhoneVerified(id: string): Promise<Tenant>;
+    updateDepositPreference(id: string, enabled: boolean): Promise<Tenant>;
+    markOnboardingComplete(id: string): Promise<Tenant>;
 }
 
 /**
@@ -94,6 +103,32 @@ declare class TenantRepository implements ITenantRepository {
      * @returns Updated tenant
      */
     update(id: string, data: UpdateTenantInput): Promise<Tenant>;
+    /**
+     * Update tenant phone number
+     * @param id - Tenant UUID
+     * @param phoneNumber - Normalized phone number
+     * @returns Updated tenant
+     */
+    updatePhoneNumber(id: string, phoneNumber: string): Promise<Tenant>;
+    /**
+     * Mark tenant phone as verified
+     * @param id - Tenant UUID
+     * @returns Updated tenant
+     */
+    markPhoneVerified(id: string): Promise<Tenant>;
+    /**
+     * Update tenant deposit preference
+     * @param id - Tenant UUID
+     * @param enabled - Whether deposits are enabled
+     * @returns Updated tenant
+     */
+    updateDepositPreference(id: string, enabled: boolean): Promise<Tenant>;
+    /**
+     * Mark tenant onboarding as complete
+     * @param id - Tenant UUID
+     * @returns Updated tenant
+     */
+    markOnboardingComplete(id: string): Promise<Tenant>;
 }
 
 /**

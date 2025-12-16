@@ -11,21 +11,28 @@ datasource db {
 }
 
 model Tenant {
-  id           String   @id @default(uuid())
-  slug         String   @unique
-  businessName String   @map("business_name")
-  subdomain    String   @unique
-  isActive     Boolean  @default(true) @map("is_active")
-  settings     Json     @default("{}")
-  aiConfig     Json     @default("{}") @map("ai_config")
-  aiCredits    Int      @default(0) @map("ai_credits")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  id                    String    @id @default(uuid())
+  slug                  String    @unique
+  businessName          String    @map("business_name")
+  subdomain             String    @unique
+  isActive              Boolean   @default(true) @map("is_active")
+  settings              Json      @default("{}")
+  aiConfig              Json      @default("{}") @map("ai_config")
+  aiCredits             Int       @default(0) @map("ai_credits")
+  // Onboarding fields
+  onboardingCompleted   Boolean   @default(false) @map("onboarding_completed")
+  onboardingCompletedAt DateTime? @map("onboarding_completed_at")
+  phoneNumber           String?   @map("phone_number")
+  phoneVerified         Boolean   @default(false) @map("phone_verified")
+  depositEnabled        Boolean   @default(false) @map("deposit_enabled")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
 
-  users    User[]
-  staff    Staff[]
-  services Service[]
-  bookings Booking[]
+  users              User[]
+  staff              Staff[]
+  services           Service[]
+  bookings           Booking[]
+  onboardingSessions OnboardingSession[]
 
   @@map("tenants")
 }
@@ -184,4 +191,19 @@ model PasswordResetToken {
   @@index([token])
   @@index([userId])
   @@map("password_reset_tokens")
+}
+
+model OnboardingSession {
+  id          String   @id @default(uuid())
+  tenantId    String   @map("tenant_id")
+  currentStep String   @map("current_step")
+  messages    Json     @default("[]")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId])
+  @@index([tenantId])
+  @@map("onboarding_sessions")
 }

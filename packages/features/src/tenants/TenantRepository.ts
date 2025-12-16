@@ -27,6 +27,12 @@ const tenantSelect = {
   settings: true,
   aiConfig: true,
   aiCredits: true,
+  // Onboarding fields
+  onboardingCompleted: true,
+  onboardingCompletedAt: true,
+  phoneNumber: true,
+  phoneVerified: true,
+  depositEnabled: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -114,6 +120,90 @@ export class TenantRepository implements ITenantRepository {
     const tenant = await this.prisma.tenant.update({
       where: { id },
       data: updateData,
+      select: tenantSelect,
+    });
+
+    return tenant as Tenant;
+  }
+
+  /**
+   * Update tenant phone number
+   * @param id - Tenant UUID
+   * @param phoneNumber - Normalized phone number
+   * @returns Updated tenant
+   */
+  async updatePhoneNumber(id: string, phoneNumber: string): Promise<Tenant> {
+    const tenant = await this.prisma.tenant.update({
+      where: { id },
+      data: { phoneNumber },
+      select: tenantSelect,
+    });
+
+    return tenant as Tenant;
+  }
+
+  /**
+   * Mark tenant phone as verified
+   * @param id - Tenant UUID
+   * @returns Updated tenant
+   */
+  async markPhoneVerified(id: string): Promise<Tenant> {
+    const current = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { phoneNumber: true },
+    });
+
+    if (!current?.phoneNumber) {
+      throw new Error('Cannot verify phone number: No phone number set for tenant');
+    }
+
+    const tenant = await this.prisma.tenant.update({
+      where: { id },
+      data: { phoneVerified: true },
+      select: tenantSelect,
+    });
+
+    return tenant as Tenant;
+  }
+
+  /**
+   * Update tenant deposit preference
+   * @param id - Tenant UUID
+   * @param enabled - Whether deposits are enabled
+   * @returns Updated tenant
+   */
+  async updateDepositPreference(id: string, enabled: boolean): Promise<Tenant> {
+    const tenant = await this.prisma.tenant.update({
+      where: { id },
+      data: { depositEnabled: enabled },
+      select: tenantSelect,
+    });
+
+    return tenant as Tenant;
+  }
+
+  /**
+   * Mark tenant onboarding as complete
+   * @param id - Tenant UUID
+   * @returns Updated tenant
+   */
+  async markOnboardingComplete(id: string): Promise<Tenant> {
+    const current = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { onboardingCompleted: true },
+    });
+
+    const data: Prisma.TenantUpdateInput = {
+      onboardingCompleted: true,
+    };
+
+    if (!current?.onboardingCompleted) {
+      data.onboardingCompletedAt = new Date();
+    }
+
+    const tenant = await this.prisma.tenant.update({
+      where: { id },
+      data,
       select: tenantSelect,
     });
 
