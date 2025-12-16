@@ -62,7 +62,15 @@ function groupConsecutiveDays(schedule: DaySchedule[]): Array<{
 
   for (let i = 1; i < schedule.length; i++) {
     const day = schedule[i];
+    
+    // Check if days are consecutive in the week
+    const prevDay = currentGroup.days[currentGroup.days.length - 1];
+    const prevDayIdx = DAYS_OF_WEEK.indexOf(prevDay as (typeof DAYS_OF_WEEK)[number]);
+    const currDayIdx = DAYS_OF_WEEK.indexOf(day.dayOfWeek as (typeof DAYS_OF_WEEK)[number]);
+    const isConsecutive = currDayIdx === prevDayIdx + 1;
+
     const sameSchedule =
+      isConsecutive &&
       day.isOpen === currentGroup.isOpen &&
       (!day.isOpen ||
         (day.openTime === currentGroup.openTime &&
@@ -254,5 +262,41 @@ export class PrettyPrinter {
     return DAYS_OF_WEEK.filter((day) => scheduleMap.has(day)).map(
       (day) => scheduleMap.get(day)!
     );
+  }
+
+  /**
+   * Parses a formatted service string back into ServiceItem array
+   * This is the inverse of formatServices for round-trip testing
+   * 
+   * @param formatted - Formatted service string from formatServices
+   * @returns Array of ServiceItem objects
+   */
+  static parseFormattedServices(formatted: string): ServiceItem[] {
+    if (formatted === 'No services provided') {
+      return [];
+    }
+
+    const services: ServiceItem[] = [];
+    
+    // Match pattern: "Service Name ($price, duration min)"
+    // The pattern needs to handle service names that may contain spaces
+    // but not capture the comma separator between services
+    // Note: price is prefixed with $ sign
+    const servicePattern = /(?:^|,\s*)([^(]+?)\s*\(\$(\d+(?:\.\d+)?),\s*(\d+)\s*min\)/g;
+    let match;
+    
+    while ((match = servicePattern.exec(formatted)) !== null) {
+      const name = match[1].trim();
+      const price = parseFloat(match[2]);
+      const durationMinutes = parseInt(match[3], 10);
+      
+      services.push({
+        name,
+        price,
+        durationMinutes,
+      });
+    }
+
+    return services;
   }
 }

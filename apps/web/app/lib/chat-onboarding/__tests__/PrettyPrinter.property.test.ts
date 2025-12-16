@@ -86,6 +86,17 @@ describe('PrettyPrinter', () => {
         'Monday-Friday 9:00 AM - 5:00 PM, Saturday and Sunday closed'
       );
     });
+
+    it('should NOT group non-consecutive days with same schedule', () => {
+      const schedule: DaySchedule[] = [
+        { dayOfWeek: 'Monday', isOpen: true, openTime: '09:00', closeTime: '17:00' },
+        { dayOfWeek: 'Wednesday', isOpen: true, openTime: '09:00', closeTime: '17:00' },
+        { dayOfWeek: 'Friday', isOpen: true, openTime: '09:00', closeTime: '17:00' },
+      ];
+      expect(PrettyPrinter.formatSchedule(schedule)).toBe(
+        'Monday 9:00 AM - 5:00 PM, Wednesday 9:00 AM - 5:00 PM, Friday 9:00 AM - 5:00 PM'
+      );
+    });
   });
 
   describe('formatServices', () => {
@@ -176,6 +187,77 @@ describe('PrettyPrinter', () => {
       const formatted = PrettyPrinter.formatSchedule(schedule);
       const parsed = PrettyPrinter.parseFormattedSchedule(formatted);
       expect(parsed).toEqual(schedule);
+    });
+  });
+
+  describe('Service format-parse round-trip', () => {
+    const serviceItemArbitrary: fc.Arbitrary<ServiceItem> = fc.record({
+      name: fc.string({ minLength: 1, maxLength: 50 })
+        .filter(s => !s.includes('(') && !s.includes(')') && s.trim().length > 0)
+        .map(s => s.trim()), // Normalize by trimming since the format cannot preserve leading/trailing spaces
+      price: fc.float({ min: Math.fround(0.01), max: Math.fround(10000), noNaN: true }).map(p => Math.round(p * 100) / 100),
+      durationMinutes: fc.integer({ min: 1, max: 480 }),
+    });
+
+    const serviceListArbitrary: fc.Arbitrary<ServiceItem[]> = fc.array(serviceItemArbitrary, { minLength: 0, maxLength: 20 });
+
+    /**
+     * Feature: chat-onboarding, Property 32: Service format-parse round-trip
+     * For any valid ServiceItem array, formatting it to human-readable text
+     * then parsing that text back must produce an equivalent service list structure.
+     * Validates: Requirements 12.4
+     */
+    it('should round-trip services correctly', () => {
+      fc.assert(
+        fc.property(serviceListArbitrary, (services) => {
+          const formatted = PrettyPrinter.formatServices(services);
+          const parsed = PrettyPrinter.parseFormattedServices(formatted);
+
+          expect(parsed.length).toBe(services.length);
+
+          for (let i = 0; i < services.length; i++) {
+            const original = services[i];
+            const result = parsed[i];
+
+            expect(result.name).toBe(original.name);
+            expect(result.price).toBeCloseTo(original.price, 2);
+            expect(result.durationMinutes).toBe(original.durationMinutes);
+          }
+        }),
+        { numRuns: 100 }
+      );
+    });
+
+    it('should round-trip empty services', () => {
+      const formatted = PrettyPrinter.formatServices([]);
+      const parsed = PrettyPrinter.parseFormattedServices(formatted);
+      expect(parsed).toEqual([]);
+    });
+
+    it('should round-trip single service', () => {
+      const services: ServiceItem[] = [
+        { name: 'Haircut', price: 50, durationMinutes: 60 }
+      ];
+      const formatted = PrettyPrinter.formatServices(services);
+      const parsed = PrettyPrinter.parseFormattedServices(formatted);
+      expect(parsed).toEqual(services);
+    });
+
+    it('should round-trip multiple services', () => {
+      const services: ServiceItem[] = [
+        { name: 'Haircut', price: 50, durationMinutes: 60 },
+        { name: 'Color Treatment', price: 120.50, durationMinutes: 90 },
+        { name: 'Blowout', price: 35, durationMinutes: 30 },
+      ];
+      const formatted = PrettyPrinter.formatServices(services);
+      const parsed = PrettyPrinter.parseFormattedServices(formatted);
+      
+      expect(parsed.length).toBe(services.length);
+      for (let i = 0; i < services.length; i++) {
+        expect(parsed[i].name).toBe(services[i].name);
+        expect(parsed[i].price).toBeCloseTo(services[i].price, 2);
+        expect(parsed[i].durationMinutes).toBe(services[i].durationMinutes);
+      }
     });
   });
 });
