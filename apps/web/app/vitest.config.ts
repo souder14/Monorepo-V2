@@ -12,6 +12,7 @@ export default defineConfig({
     include: [
       'lib/**/*.property.test.ts',
       'lib/**/*.{test,spec}.{ts,tsx}',
+      'components/**/*.property.test.ts',
       'components/**/*.{test,spec}.{ts,tsx}',
       'hooks/**/*.{test,spec}.{ts,tsx}',
       'app/**/*.{test,spec}.{ts,tsx}',

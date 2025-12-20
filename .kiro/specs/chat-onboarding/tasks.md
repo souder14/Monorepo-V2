@@ -268,44 +268,63 @@
 
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 6. Build core chat UI components
-  - [ ] 6.1 Create MessageBubble component
+- [x] 6. Build core chat UI components
+
+
+
+
+
+  - [x] 6.1 Create MessageBubble component
     - Implement message rendering for Ava and user
     - Add timestamp display
     - Add avatar support
     - Style with Tailwind CSS
+
     - _Requirements: 1.1_
 
-  - [ ] 6.2 Create TypingIndicator component
+  - [x] 6.2 Create TypingIndicator component
+
     - Implement animated dots
     - Add smooth fade-in/fade-out
     - _Requirements: 1.2_
 
-  - [ ] 6.3 Write property test for typing indicator sequence
+
+  - [x] 6.3 Write property test for typing indicator sequence
+
     - **Property 1: Typing indicator precedes Ava messages**
     - **Validates: Requirements 1.2**
 
-  - [ ] 6.4 Create ProgressIndicator component
+
+  - [x] 6.4 Create ProgressIndicator component
+
     - Display current step and total steps
     - Update on step completion
     - Make sticky during scroll
     - _Requirements: 8.1, 8.2, 8.3_
 
-  - [ ] 6.5 Write property test for progress updates
+
+  - [x] 6.5 Write property test for progress updates
+
     - **Property 24: Step completion updates progress**
     - **Validates: Requirements 8.2**
 
-  - [ ] 6.6 Write property test for progress visibility during scroll
+
+  - [x] 6.6 Write property test for progress visibility during scroll
+
     - **Property 25: Progress indicator remains visible during scroll**
     - **Validates: Requirements 8.3**
 
-  - [ ] 6.7 Create ChatInput component
+
+  - [x] 6.7 Create ChatInput component
+
     - Implement text input with auto-focus
     - Add submit on Enter key
     - Preserve input on error
     - _Requirements: 1.4, 7.2_
 
-  - [ ] 6.8 Write property test for input preservation on error
+
+  - [x] 6.8 Write property test for input preservation on error
+
     - **Property 20: Error preserves input**
     - **Validates: Requirements 7.2**
 
