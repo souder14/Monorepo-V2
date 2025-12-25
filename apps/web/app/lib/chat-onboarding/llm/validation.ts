@@ -103,11 +103,19 @@ export function validateDayScheduleArray(data: unknown): DaySchedule[] {
     }
     seenDays.add(item.dayOfWeek);
 
-    result.push({
-      dayOfWeek: item.dayOfWeek,
-      isOpen: item.isOpen,
-      ...(item.isOpen ? { openTime: item.openTime, closeTime: item.closeTime } : {})
-    });
+    if (item.isOpen) {
+      result.push({
+        dayOfWeek: item.dayOfWeek,
+        isOpen: true,
+        openTime: item.openTime,
+        closeTime: item.closeTime
+      });
+    } else {
+      result.push({
+        dayOfWeek: item.dayOfWeek,
+        isOpen: false
+      });
+    }
   }
 
   return result;

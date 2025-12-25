@@ -77,14 +77,26 @@ export const ProgressIndicator: React.FC<ProgressIndicatorProps> = ({
   currentStep,
   className,
 }) => {
+  const currentStepIndex = PROGRESS_STEPS.findIndex(s => s.includes.includes(currentStep));
+  const totalSteps = PROGRESS_STEPS.length;
+
+  // Handle invalid step gracefully
+  if (currentStepIndex === -1) {
+    console.warn(`ProgressIndicator: Step "${currentStep}" not found in configuration`);
+  }
+
+  const safeIndex = currentStepIndex === -1 ? 0 : currentStepIndex;
+  const ariaValueNow = Math.max(1, Math.min(safeIndex + 1, totalSteps));
+
   /**
    * Determines the status of a step based on the current step
    */
   const getStepStatus = (step: StepConfig): 'completed' | 'active' | 'pending' => {
-    const currentStepIndex = PROGRESS_STEPS.findIndex(s => s.includes.includes(currentStep));
     const stepIndex = PROGRESS_STEPS.indexOf(step);
 
-    if (stepIndex < currentStepIndex) return 'completed';
+    if (stepIndex < safeIndex) return 'completed';
+    // When currentStep is invalid, use safeIndex to mark the first step as active
+    if (currentStepIndex === -1 && stepIndex === safeIndex) return 'active';
     if (step.includes.includes(currentStep)) return 'active';
     return 'pending';
   };
@@ -93,14 +105,10 @@ export const ProgressIndicator: React.FC<ProgressIndicatorProps> = ({
    * Calculates the progress percentage for the progress bar
    */
   const getProgressPercentage = (): number => {
-    const currentStepIndex = PROGRESS_STEPS.findIndex(s => s.includes.includes(currentStep));
     if (currentStepIndex === -1) return 0;
     if (currentStep === 'complete') return 100;
-    return (currentStepIndex / (PROGRESS_STEPS.length - 1)) * 100;
+    return (safeIndex / (PROGRESS_STEPS.length - 1)) * 100;
   };
-
-  const currentStepIndex = PROGRESS_STEPS.findIndex(s => s.includes.includes(currentStep));
-  const totalSteps = PROGRESS_STEPS.length;
 
   return (
     <div
@@ -109,18 +117,18 @@ export const ProgressIndicator: React.FC<ProgressIndicatorProps> = ({
         className
       )}
       role="progressbar"
-      aria-valuenow={currentStepIndex + 1}
+      aria-valuenow={ariaValueNow}
       aria-valuemin={1}
       aria-valuemax={totalSteps}
-      aria-label={`Onboarding progress: Step ${currentStepIndex + 1} of ${totalSteps}`}
+      aria-label={`Onboarding progress: Step ${ariaValueNow} of ${totalSteps}`}
     >
       {/* Step counter text */}
       <div className="flex justify-between items-center mb-2">
         <span className="text-xs font-medium text-slate-600">
-          Step {currentStepIndex + 1} of {totalSteps}
+          Step {ariaValueNow} of {totalSteps}
         </span>
         <span className="text-xs text-slate-500">
-          {PROGRESS_STEPS[currentStepIndex]?.label || 'Getting started'}
+          {PROGRESS_STEPS[safeIndex]?.label || 'Getting started'}
         </span>
       </div>
 
@@ -134,7 +142,7 @@ export const ProgressIndicator: React.FC<ProgressIndicatorProps> = ({
 
       {/* Step indicators */}
       <div className="flex justify-between items-center">
-        {PROGRESS_STEPS.map((step, index) => {
+        {PROGRESS_STEPS.map((step) => {
           const status = getStepStatus(step);
           const Icon = step.icon;
 

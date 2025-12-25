@@ -10,6 +10,7 @@ import type {
   Staff,
   CreateStaffInput,
   UpdateStaffInput,
+  UpsertDefaultStaffInput,
   IStaffRepository,
   WorkingHours,
 } from './types';
@@ -149,10 +150,20 @@ export class StaffRepository implements IStaffRepository {
   /**
    * Upsert a default staff member
    * Uses upsert to handle race conditions where default staff might be created concurrently
-   * @param data - Staff creation input
+   * @param data - Staff upsert input with required tenantId, email, and name
    * @returns Created or updated staff member
    */
-  async upsertDefaultStaff(data: CreateStaffInput): Promise<Staff> {
+  async upsertDefaultStaff(data: UpsertDefaultStaffInput): Promise<Staff> {
+    // Build update data conditionally - only update fields that are explicitly provided
+    const updateData: Record<string, unknown> = {};
+    
+    if (data.userId !== undefined) updateData.userId = data.userId;
+    if (data.name !== undefined) updateData.name = data.name;
+    if (data.phone !== undefined) updateData.phone = data.phone;
+    if (data.specialties !== undefined) updateData.specialties = data.specialties;
+    if (data.commissionRate !== undefined) updateData.commissionRate = data.commissionRate;
+    if (data.workingHours !== undefined) updateData.workingHours = data.workingHours as object;
+
     const staff = await this.prisma.staff.upsert({
       where: {
         tenantId_email: {
@@ -170,14 +181,7 @@ export class StaffRepository implements IStaffRepository {
         commissionRate: data.commissionRate ?? 0,
         workingHours: (data.workingHours ?? {}) as object,
       },
-      update: {
-        userId: data.userId,
-        name: data.name,
-        phone: data.phone,
-        specialties: data.specialties ?? [],
-        commissionRate: data.commissionRate ?? 0,
-        workingHours: (data.workingHours ?? {}) as object,
-      },
+      update: updateData,
       select: staffSelect,
     });
 

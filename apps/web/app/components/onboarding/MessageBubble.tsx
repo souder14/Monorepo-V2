@@ -7,7 +7,7 @@ interface MessageBubbleProps {
     message: Message;
 }
 
-export const MessageBubble: React.FC<MessageBubbleProps> = ({ message }) => {
+export function MessageBubble({ message }: MessageBubbleProps): React.ReactElement {
     const isAva = message.sender === 'ava';
 
     // Format timestamp (e.g., "10:30 AM")

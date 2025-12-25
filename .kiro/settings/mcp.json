@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "stripe": {
+      "url": "https://mcp.stripe.com",
+      "autoApprove": [
+        "get_stripe_account_info",
+        "list_customers",
+        "retrieve_balance",
+        "list_products",
+        "list_payment_intents"
+      ]
+    }
+  }
+}

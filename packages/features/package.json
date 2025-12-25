@@ -60,6 +60,11 @@
       "types": "./dist/auth/index.d.ts",
       "import": "./dist/auth/index.mjs",
       "require": "./dist/auth/index.js"
+    },
+    "./onboarding": {
+      "types": "./dist/onboarding/index.d.ts",
+      "import": "./dist/onboarding/index.mjs",
+      "require": "./dist/onboarding/index.js"
     }
   },
   "scripts": {

@@ -225,11 +225,24 @@ class LLMService {
 ```typescript
 class MessageSerializer {
   static serialize(message: Message): string {
-    return JSON.stringify(message);
+    // Uses a distinctive marker for BigInt values to prevent false positives
+    // Marker format: { __type: 'bigint', value: '123' }
+    return JSON.stringify(message, (key, value) => {
+      if (typeof value === 'bigint') {
+        return { __type: 'bigint', value: value.toString() };
+      }
+      return value;
+    });
   }
   
   static deserialize(json: string): Message {
-    return JSON.parse(json);
+    return JSON.parse(json, (key, value) => {
+      // Only restore BigInt if it has the distinctive marker
+      if (value && typeof value === 'object' && value.__type === 'bigint') {
+        return BigInt(value.value);
+      }
+      return value;
+    });
   }
 }
 ```
@@ -387,6 +400,10 @@ interface OnboardingState {
 *For any* confirmed service list from the interactive card, the system must persist the service data to the tenant's database record.
 **Validates: Requirements 4.8**
 
+### Property 13a: Default service values pass validation
+*For any* newly added service in the service editor, the default values must pass all validation requirements without user modification.
+**Validates: Requirements 4.8**
+
 ### Property 14: Integration connect initiates OAuth
 *For any* integration card (Instagram, Stripe, Google Calendar), tapping the connect button must initiate the OAuth flow for that specific service.
 **Validates: Requirements 5.4**
@@ -442,6 +459,14 @@ interface OnboardingState {
 ### Property 27: Message serialization round-trip
 *For any* message object, serializing then deserializing must produce an equivalent message object with the same content, sender, timestamp, and metadata.
 **Validates: Requirements 10.3**
+
+### Property 27a: BigInt serialization uses distinctive marker
+*For any* message payload containing BigInt values, the serialization must use a distinctive marker (not just 'n' suffix) that prevents false-positive restoration of legitimate string values.
+**Validates: Requirements 10.4**
+
+### Property 27b: String values matching BigInt patterns preserved
+*For any* message payload containing string values that match BigInt patterns (e.g., "100n", "42n"), the round-trip serialization must preserve them as strings without converting to BigInt.
+**Validates: Requirements 10.5**
 
 ### Property 28: LLM response validation
 *For any* LLM provider response, the system must validate that the JSON structure matches the expected TypeScript interface (DaySchedule[] or ServiceItem[]).
@@ -520,9 +545,13 @@ We will use **fast-check** for property-based testing with a minimum of **100 it
 
 **Key Properties to Test:**
 
-1. **Message Serialization Round-Trip (Property 27)**
+1. **Message Serialization Round-Trip (Property 27, 27a, 27b)**
    - Generate random Message objects with various content, senders, timestamps, and metadata
+   - Include payloads with BigInt values
+   - Include payloads with string values matching BigInt patterns (e.g., "100n", "42n")
    - Verify serialize → deserialize produces equivalent object
+   - Verify BigInt values are correctly restored
+   - Verify string values matching BigInt patterns remain as strings
 
 2. **Phone Number Normalization (Property 2)**
    - Generate random phone numbers with various formatting

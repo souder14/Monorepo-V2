@@ -31,11 +31,19 @@ export type {
 // Note: TenantResolutionContext is exported from auth module
 
 // Re-export onboarding
-export { OnboardingRepository } from './onboarding';
+export { OnboardingRepository, OnboardingService } from './onboarding';
 export type {
   OnboardingSession,
   OnboardingStep,
   CreateOnboardingSessionInput,
   UpdateOnboardingSessionInput,
   IOnboardingRepository,
+  DaySchedule,
+  ServiceItem,
+  ILLMProvider,
+  ParseResult,
+  PhoneVerificationResult,
+  OAuthInitResult,
+  DepositResult,
+  OnboardingServiceDeps,
 } from './onboarding';

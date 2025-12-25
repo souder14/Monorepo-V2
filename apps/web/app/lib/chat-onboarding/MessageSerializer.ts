@@ -37,7 +37,8 @@ export class MessageSerializer {
 
   /**
    * Safely serializes the payload, handling circular references and BigInts.
-   * BigInts are marked with an 'n' suffix to enable round-trip deserialization.
+   * BigInts are marked with a distinctive '__bigint__' prefix to prevent
+   * false-positive restoration of legitimate string values like "100n".
    */
   private static serializePayload(payload: unknown): string | null {
     if (payload === undefined) {
@@ -51,7 +52,7 @@ export class MessageSerializer {
         const seen = new WeakSet();
         return JSON.stringify(payload, (_key, value) => {
           if (typeof value === 'bigint') {
-            return value.toString() + 'n';
+            return `__bigint__${value}`;
           }
           if (typeof value === 'object' && value !== null) {
             if (seen.has(value)) {
@@ -74,7 +75,7 @@ export class MessageSerializer {
    * Converts:
    * - timestamp (ISO 8601 string) → Date
    * - payload (JSON string or null) → parsed object or undefined
-   * - BigInt markers (strings ending with 'n') → BigInt
+   * - BigInt markers (strings with '__bigint__' prefix) → BigInt
    * 
    * @param serialized - SerializedMessage to deserialize
    * @returns Message object with restored types
@@ -86,9 +87,9 @@ export class MessageSerializer {
     if (serialized.payload !== null) {
       try {
         payload = JSON.parse(serialized.payload, (_key, value) => {
-          // Restore BigInt from marked strings
-          if (typeof value === 'string' && /^-?\d+n$/.test(value)) {
-            return BigInt(value.slice(0, -1));
+          // Restore BigInt from marked strings with distinctive prefix
+          if (typeof value === 'string' && value.startsWith('__bigint__')) {
+            return BigInt(value.slice(10)); // Remove '__bigint__' prefix (10 chars)
           }
           return value;
         });

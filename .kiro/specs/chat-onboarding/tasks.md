@@ -328,8 +328,13 @@
     - **Property 20: Error preserves input**
     - **Validates: Requirements 7.2**
 
-- [ ] 7. Build interactive card components
-  - [ ] 7.1 Create ScheduleEditor component
+- [x] 7. Build interactive card components
+
+
+
+  - [x] 7.1 Create ScheduleEditor component
+
+
     - Display 7-day week grid
     - Add toggle switches for open/closed
     - Add time pickers for opening/closing times
@@ -337,91 +342,185 @@
     - Add confirm button
     - _Requirements: 3.4, 3.6, 3.7_
 
-  - [ ] 7.2 Write unit tests for ScheduleEditor validation
+
+  - [x] 7.2 Write unit tests for ScheduleEditor validation
+
     - Test time constraint validation
     - Test toggle functionality
     - _Requirements: 3.6, 3.7_
 
-  - [ ] 7.3 Create ServiceEditor component
+
+  - [x] 7.3 Create ServiceEditor component
+
     - Display service list with inline editing
     - Add/remove service buttons
     - Validate price > 0 and durationMinutes > 0
     - Add confirm button
     - _Requirements: 4.4, 4.6, 4.7_
 
-  - [ ] 7.4 Write unit tests for ServiceEditor validation
+
+
+  - [x] 7.4 Write unit tests for ServiceEditor validation
     - Test price validation
     - Test duration validation
     - Test add/remove functionality
     - _Requirements: 4.6, 4.7_
 
-  - [ ] 7.5 Create IntegrationCard component
+
+  - [x] 7.5 Create IntegrationCard component
+
     - Display integration name and description
     - Add connect and skip buttons
     - Handle OAuth flow initiation
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5_
 
-  - [ ] 7.6 Write property test for OAuth initiation
+
+  - [x] 7.6 Write property test for OAuth initiation
+
     - **Property 14: Integration connect initiates OAuth**
     - **Validates: Requirements 5.4**
 
-  - [ ] 7.7 Write property test for skip advancement
+
+  - [x] 7.7 Write property test for skip advancement
+
     - **Property 15: Integration skip advances flow**
     - **Validates: Requirements 5.5**
 
-  - [ ] 7.8 Create QuickReplyButtons component
+
+  - [x] 7.8 Create QuickReplyButtons component
+
     - Display button options
     - Handle button clicks
     - _Requirements: 6.1_
 
-  - [ ] 7.9 Create InteractiveCard wrapper component
+
+
+  - [x] 7.9 Create InteractiveCard wrapper component
+
     - Route to correct card type based on metadata
     - Handle card confirmation callbacks
     - _Requirements: 3.4, 4.4_
 
-- [ ] 8. Implement ChatContainer and state management
-  - [ ] 8.1 Create ChatContainer component
+- [-] 8. Implement ChatContainer and state management
+
+
+
+  - [x] 8.1 Create ChatContainer component
+
+
     - Set up message list state
     - Implement scroll-to-bottom on new messages
     - Add typing indicator state
     - Connect to OnboardingService
     - _Requirements: 1.1, 1.2_
 
-  - [ ] 8.2 Implement OnboardingStateMachine hook
+
+  - [x] 8.2 Implement OnboardingStateMachine hook
+
+
+
+
+
     - Define state transitions
     - Handle user input based on current step
     - Trigger Ava responses
     - Manage interactive card display
     - _Requirements: 3.1, 4.1, 5.1, 6.1_
 
-  - [ ] 8.3 Add error handling to ChatContainer
+  - [x] 8.3 Add error handling to ChatContainer
+
+
+
+
+
     - Display friendly error messages
     - Preserve input on error
     - Show retry options for network errors
     - Resume from failed step on retry
     - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5_
 
-  - [ ] 8.4 Write property test for error message display
+  - [x] 8.4 Write property test for error message display
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     - **Property 19: Invalid input shows friendly error**
     - **Validates: Requirements 7.1**
 
-  - [ ] 8.5 Write property test for validation guidance
+
+  - [x] 8.5 Write property test for validation guidance
+
+
+
+
+
+
+
     - **Property 21: Validation failure provides guidance**
     - **Validates: Requirements 7.3**
 
-  - [ ] 8.6 Write property test for network error retry
+
+  - [x] 8.6 Write property test for network error retry
+
+
+
+
+
+
+
+
     - **Property 22: Network error shows retry**
     - **Validates: Requirements 7.4**
 
-  - [ ] 8.7 Write property test for retry state recovery
+  - [x] 8.7 Write property test for retry state recovery
+
+
+
+
     - **Property 23: Retry resumes from failed step**
     - **Validates: Requirements 7.5**
 
-  - [ ] 8.8 Add session persistence
+  - [x] 8.8 Add session persistence
+
+
+
+
+
+
+
+
+
     - Save messages to OnboardingSession after each step
     - Load session on component mount
     - Restore state on page reload
     - _Requirements: 10.1, 10.2_
+
+  - [x] 8.9 Fix ServiceEditor default values for better UX
+
+
+
+
+
+
+
+
+
+
+    - Update default service price from 0 to a valid positive value (e.g., 1 or derive from MIN_SERVICE_PRICE constant)
+    - Ensure all default values pass validation requirements
+    - **Property 13a: Default service values pass validation**
+    - **Validates: Requirements 4.8**
 
 - [ ] 9. Create onboarding page and routing
   - [ ] 9.1 Create ChatOnboardingPage component

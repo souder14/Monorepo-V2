@@ -35,9 +35,10 @@ function validateTypingSequence(events: ChatEvent[]): boolean {
       typingActive = false;
     } else if (event.type === 'message') {
       if (event.message.sender === 'ava') {
-        // Ava message must have been preceded by typing indicator
-        // The typing should have ended just before the message appears
-        if (!typingStartedForAva) {
+        // Ava message must have been preceded by typing_start AND typing_end
+        // typingStartedForAva must be true (typing_start occurred)
+        // typingActive must be false (typing_end occurred after the start)
+        if (!typingStartedForAva || typingActive) {
           return false;
         }
         // Reset for next Ava message

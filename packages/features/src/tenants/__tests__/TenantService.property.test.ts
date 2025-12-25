@@ -34,7 +34,7 @@ describe('Tenant Resolution Property', () => {
     markOnboardingComplete: async () => { throw new Error('Not implemented'); },
   });
 
-  // Arbitrary for generating valid tenant data
+  // Arbitrary for generating valid tenant data with logical consistency constraints
   const tenantArb = fc.record({
     id: fc.uuid(),
     slug: fc.string({ minLength: 3, maxLength: 50 })
@@ -46,14 +46,28 @@ describe('Tenant Resolution Property', () => {
     settings: fc.constant({}),
     aiConfig: fc.constant({}),
     aiCredits: fc.integer({ min: 0, max: 10000 }),
-    // Onboarding fields
+    // Onboarding fields with logical consistency
     onboardingCompleted: fc.boolean(),
-    onboardingCompletedAt: fc.option(fc.date({ min: new Date('2020-01-01'), max: new Date('2030-01-01') }), { nil: null }),
     phoneNumber: fc.option(fc.string({ minLength: 10, maxLength: 15 }), { nil: null }),
-    phoneVerified: fc.boolean(),
     depositEnabled: fc.boolean(),
     createdAt: fc.date({ min: new Date('2020-01-01'), max: new Date('2030-01-01') }),
     updatedAt: fc.date({ min: new Date('2020-01-01'), max: new Date('2030-01-01') }),
+  }).chain((base) => {
+    // Constraint: onboardingCompletedAt must be non-null IFF onboardingCompleted is true
+    const onboardingCompletedAt = base.onboardingCompleted
+      ? fc.date({ min: new Date('2020-01-01'), max: new Date('2030-01-01') })
+      : fc.constant(null);
+    
+    // Constraint: phoneVerified must be false if phoneNumber is null
+    const phoneVerified = base.phoneNumber === null
+      ? fc.constant(false)
+      : fc.boolean();
+    
+    return fc.tuple(onboardingCompletedAt, phoneVerified).map(([completedAt, verified]) => ({
+      ...base,
+      onboardingCompletedAt: completedAt,
+      phoneVerified: verified,
+    }));
   });
 
   it('should resolve tenant by subdomain when subdomain exists', async () => {
@@ -196,5 +210,110 @@ describe('Tenant Resolution Property', () => {
 
     // Assert: Should return null
     expect(resolved).toBeNull();
+  });
+});
+
+/**
+ * **Feature: Test Data Consistency**
+ * **Validates: Logical consistency between related fields in test data**
+ *
+ * Ensures that the test data generator produces logically consistent values
+ * for related fields to prevent invalid test scenarios.
+ */
+describe('Tenant Test Data Consistency Property', () => {
+  // Use the same tenantArb from above
+  const tenantArb = fc.record({
+    id: fc.uuid(),
+    slug: fc.string({ minLength: 3, maxLength: 50 })
+      .filter((s) => /^[a-z0-9-]+$/.test(s)),
+    businessName: fc.string({ minLength: 1, maxLength: 100 }),
+    subdomain: fc.string({ minLength: 3, maxLength: 50 })
+      .filter((s) => /^[a-z0-9-]+$/.test(s)),
+    isActive: fc.boolean(),
+    settings: fc.constant({}),
+    aiConfig: fc.constant({}),
+    aiCredits: fc.integer({ min: 0, max: 10000 }),
+    // Onboarding fields with logical consistency
+    onboardingCompleted: fc.boolean(),
+    phoneNumber: fc.option(fc.string({ minLength: 10, maxLength: 15 }), { nil: null }),
+    depositEnabled: fc.boolean(),
+    createdAt: fc.date({ min: new Date('2020-01-01'), max: new Date('2030-01-01') }),
+    updatedAt: fc.date({ min: new Date('2020-01-01'), max: new Date('2030-01-01') }),
+  }).chain((base) => {
+    // Constraint: onboardingCompletedAt must be non-null IFF onboardingCompleted is true
+    const onboardingCompletedAt = base.onboardingCompleted
+      ? fc.date({ min: new Date('2020-01-01'), max: new Date('2030-01-01') })
+      : fc.constant(null);
+    
+    // Constraint: phoneVerified must be false if phoneNumber is null
+    const phoneVerified = base.phoneNumber === null
+      ? fc.constant(false)
+      : fc.boolean();
+    
+    return fc.tuple(onboardingCompletedAt, phoneVerified).map(([completedAt, verified]) => ({
+      ...base,
+      onboardingCompletedAt: completedAt,
+      phoneVerified: verified,
+    }));
+  });
+
+  it('should ensure onboardingCompletedAt is non-null when onboardingCompleted is true', () => {
+    fc.assert(
+      fc.property(tenantArb, (tenant) => {
+        if (tenant.onboardingCompleted) {
+          // When onboarding is completed, the timestamp must be set
+          expect(tenant.onboardingCompletedAt).not.toBeNull();
+        }
+      }),
+      { numRuns: 1000 }
+    );
+  });
+
+  it('should ensure onboardingCompletedAt is null when onboardingCompleted is false', () => {
+    fc.assert(
+      fc.property(tenantArb, (tenant) => {
+        if (!tenant.onboardingCompleted) {
+          // When onboarding is not completed, the timestamp must be null
+          expect(tenant.onboardingCompletedAt).toBeNull();
+        }
+      }),
+      { numRuns: 1000 }
+    );
+  });
+
+  it('should ensure phoneVerified is false when phoneNumber is null', () => {
+    fc.assert(
+      fc.property(tenantArb, (tenant) => {
+        if (tenant.phoneNumber === null) {
+          // Cannot verify a phone number that doesn't exist
+          expect(tenant.phoneVerified).toBe(false);
+        }
+      }),
+      { numRuns: 1000 }
+    );
+  });
+
+  it('should allow phoneVerified to be either true or false when phoneNumber exists', () => {
+    const tenantsWithPhone: Tenant[] = [];
+    
+    fc.assert(
+      fc.property(tenantArb, (tenant) => {
+        if (tenant.phoneNumber !== null) {
+          tenantsWithPhone.push(tenant);
+        }
+        return true;
+      }),
+      { numRuns: 1000 }
+    );
+
+    // Verify we generated tenants with phones
+    expect(tenantsWithPhone.length).toBeGreaterThan(0);
+    
+    // Verify we have both verified and unverified phones
+    const hasVerified = tenantsWithPhone.some(t => t.phoneVerified === true);
+    const hasUnverified = tenantsWithPhone.some(t => t.phoneVerified === false);
+    
+    expect(hasVerified).toBe(true);
+    expect(hasUnverified).toBe(true);
   });
 });

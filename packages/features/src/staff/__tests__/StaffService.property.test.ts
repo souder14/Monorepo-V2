@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 import { StaffService } from '../StaffService';
 import { ValidationError } from '../../shared/errors';
-import type { IStaffRepository, Staff, CreateStaffInput, WorkingHours, DaySchedule, Break } from '../types';
+import type { IStaffRepository, Staff, CreateStaffInput, UpsertDefaultStaffInput, WorkingHours, DaySchedule, Break } from '../types';
 import type { PrismaClient } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 
@@ -34,7 +34,7 @@ describe('Working Hours Validation Property', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     }),
-    upsertDefaultStaff: async (data: CreateStaffInput): Promise<Staff> => ({
+    upsertDefaultStaff: async (data: UpsertDefaultStaffInput): Promise<Staff> => ({
       id: 'test-id',
       tenantId: data.tenantId,
       userId: data.userId ?? null,

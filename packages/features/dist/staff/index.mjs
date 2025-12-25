@@ -103,10 +103,17 @@ var StaffRepository = class {
   /**
    * Upsert a default staff member
    * Uses upsert to handle race conditions where default staff might be created concurrently
-   * @param data - Staff creation input
+   * @param data - Staff upsert input with required tenantId, email, and name
    * @returns Created or updated staff member
    */
   async upsertDefaultStaff(data) {
+    const updateData = {};
+    if (data.userId !== void 0) updateData.userId = data.userId;
+    if (data.name !== void 0) updateData.name = data.name;
+    if (data.phone !== void 0) updateData.phone = data.phone;
+    if (data.specialties !== void 0) updateData.specialties = data.specialties;
+    if (data.commissionRate !== void 0) updateData.commissionRate = data.commissionRate;
+    if (data.workingHours !== void 0) updateData.workingHours = data.workingHours;
     const staff = await this.prisma.staff.upsert({
       where: {
         tenantId_email: {
@@ -124,9 +131,7 @@ var StaffRepository = class {
         commissionRate: data.commissionRate ?? 0,
         workingHours: data.workingHours ?? {}
       },
-      update: {
-        workingHours: data.workingHours ?? {}
-      },
+      update: updateData,
       select: staffSelect
     });
     return transformStaff(staff);

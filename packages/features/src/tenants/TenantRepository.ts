@@ -129,13 +129,18 @@ export class TenantRepository implements ITenantRepository {
   /**
    * Update tenant phone number
    * @param id - Tenant UUID
-   * @param phoneNumber - Normalized phone number
+   * @param phoneNumber - Normalized phone number in E.164 format
    * @returns Updated tenant
+   * @remarks Always resets phoneVerified to false when phone number changes
+   * @security phoneNumber is PII - ensure proper encryption and logging policies
    */
   async updatePhoneNumber(id: string, phoneNumber: string): Promise<Tenant> {
     const tenant = await this.prisma.tenant.update({
       where: { id },
-      data: { phoneNumber },
+      data: { 
+        phoneNumber, 
+        phoneVerified: false, // Always reset verification when phone changes
+      },
       select: tenantSelect,
     });
 
@@ -146,6 +151,8 @@ export class TenantRepository implements ITenantRepository {
    * Mark tenant phone as verified
    * @param id - Tenant UUID
    * @returns Updated tenant
+   * @throws Error if no phone number is set (enforces invariant)
+   * @remarks Enforces invariant: phoneVerified can only be true when phoneNumber exists
    */
   async markPhoneVerified(id: string): Promise<Tenant> {
     const current = await this.prisma.tenant.findUnique({

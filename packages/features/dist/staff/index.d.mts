@@ -1,98 +1,7 @@
 import { PrismaClient } from '@prisma/client';
-import { Decimal } from '@prisma/client/runtime/library';
-
-/**
- * Staff feature types
- *
- * Types and interfaces for staff management functionality.
- */
-
-/**
- * Working hours for a single day
- */
-interface DaySchedule {
-    start: string;
-    end: string;
-    breaks?: Break[];
-}
-/**
- * Break period within a day
- */
-interface Break {
-    start: string;
-    end: string;
-}
-/**
- * Working hours by day of week
- * Key is day number: 0 = Sunday, 6 = Saturday
- * null means the staff member doesn't work that day
- */
-interface WorkingHours {
-    [dayOfWeek: number]: DaySchedule | null;
-}
-/**
- * Staff entity type with selected fields for performance
- */
-interface Staff {
-    id: string;
-    tenantId: string;
-    userId: string | null;
-    name: string;
-    email: string;
-    phone: string | null;
-    specialties: string[];
-    commissionRate: Decimal;
-    workingHours: WorkingHours;
-    isActive: boolean;
-    createdAt: Date;
-    updatedAt: Date;
-}
-/**
- * Input for creating a new staff member
- */
-interface CreateStaffInput {
-    tenantId: string;
-    userId?: string;
-    name: string;
-    email: string;
-    phone?: string;
-    specialties?: string[];
-    commissionRate?: number;
-    workingHours?: WorkingHours;
-}
-/**
- * Input for updating a staff member
- */
-interface UpdateStaffInput {
-    userId?: string | null;
-    name?: string;
-    email?: string;
-    phone?: string | null;
-    specialties?: string[];
-    commissionRate?: number;
-    workingHours?: WorkingHours;
-    isActive?: boolean;
-}
-/**
- * Filter options for querying staff
- */
-interface StaffFilter {
-    tenantId: string;
-    isActive?: boolean;
-}
-/**
- * Staff repository interface
- */
-interface IStaffRepository {
-    findById(id: string): Promise<Staff | null>;
-    findByTenant(tenantId: string): Promise<Staff[]>;
-    findByEmail(tenantId: string, email: string): Promise<Staff | null>;
-    findActive(tenantId: string): Promise<Staff[]>;
-    create(data: CreateStaffInput): Promise<Staff>;
-    upsertDefaultStaff(data: CreateStaffInput): Promise<Staff>;
-    update(id: string, data: UpdateStaffInput): Promise<Staff>;
-    delete(id: string): Promise<void>;
-}
+import { I as IStaffRepository, S as Staff, C as CreateStaffInput, U as UpsertDefaultStaffInput, a as UpdateStaffInput, W as WorkingHours } from '../types-DFd80Jy2.mjs';
+export { B as Break, D as DaySchedule, b as StaffFilter } from '../types-DFd80Jy2.mjs';
+import '@prisma/client/runtime/library';
 
 /**
  * Staff Repository
@@ -138,10 +47,10 @@ declare class StaffRepository implements IStaffRepository {
     /**
      * Upsert a default staff member
      * Uses upsert to handle race conditions where default staff might be created concurrently
-     * @param data - Staff creation input
+     * @param data - Staff upsert input with required tenantId, email, and name
      * @returns Created or updated staff member
      */
-    upsertDefaultStaff(data: CreateStaffInput): Promise<Staff>;
+    upsertDefaultStaff(data: UpsertDefaultStaffInput): Promise<Staff>;
     /**
      * Update an existing staff member
      * @param id - Staff UUID
@@ -280,4 +189,4 @@ declare class StaffService {
     deleteStaff(staffId: string): Promise<void>;
 }
 
-export { type Break, type CreateStaffInput, type DaySchedule, type IStaffRepository, type Staff, type StaffFilter, StaffRepository, StaffService, type StaffServiceDeps, type UpdateStaffInput, type WorkingHours };
+export { CreateStaffInput, IStaffRepository, Staff, StaffRepository, StaffService, type StaffServiceDeps, UpdateStaffInput, UpsertDefaultStaffInput, WorkingHours };

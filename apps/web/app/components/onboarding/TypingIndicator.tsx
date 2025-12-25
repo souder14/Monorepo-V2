@@ -16,10 +16,10 @@ interface TypingIndicatorProps {
  * Feature: chat-onboarding
  * Validates: Requirements 1.2
  */
-export const TypingIndicator: React.FC<TypingIndicatorProps> = ({
+export function TypingIndicator({
   isVisible,
   className
-}) => {
+}: TypingIndicatorProps): JSX.Element {
   return (
     <div
       className={cn(

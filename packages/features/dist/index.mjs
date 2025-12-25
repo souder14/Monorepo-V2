@@ -2387,10 +2387,17 @@ var StaffRepository = class {
   /**
    * Upsert a default staff member
    * Uses upsert to handle race conditions where default staff might be created concurrently
-   * @param data - Staff creation input
+   * @param data - Staff upsert input with required tenantId, email, and name
    * @returns Created or updated staff member
    */
   async upsertDefaultStaff(data) {
+    const updateData = {};
+    if (data.userId !== void 0) updateData.userId = data.userId;
+    if (data.name !== void 0) updateData.name = data.name;
+    if (data.phone !== void 0) updateData.phone = data.phone;
+    if (data.specialties !== void 0) updateData.specialties = data.specialties;
+    if (data.commissionRate !== void 0) updateData.commissionRate = data.commissionRate;
+    if (data.workingHours !== void 0) updateData.workingHours = data.workingHours;
     const staff = await this.prisma.staff.upsert({
       where: {
         tenantId_email: {
@@ -2408,9 +2415,7 @@ var StaffRepository = class {
         commissionRate: data.commissionRate ?? 0,
         workingHours: data.workingHours ?? {}
       },
-      update: {
-        workingHours: data.workingHours ?? {}
-      },
+      update: updateData,
       select: staffSelect
     });
     return transformStaff(staff);
@@ -2863,13 +2868,19 @@ var TenantRepository = class {
   /**
    * Update tenant phone number
    * @param id - Tenant UUID
-   * @param phoneNumber - Normalized phone number
+   * @param phoneNumber - Normalized phone number in E.164 format
    * @returns Updated tenant
+   * @remarks Always resets phoneVerified to false when phone number changes
+   * @security phoneNumber is PII - ensure proper encryption and logging policies
    */
   async updatePhoneNumber(id, phoneNumber) {
     const tenant = await this.prisma.tenant.update({
       where: { id },
-      data: { phoneNumber },
+      data: {
+        phoneNumber,
+        phoneVerified: false
+        // Always reset verification when phone changes
+      },
       select: tenantSelect
     });
     return tenant;
@@ -2878,6 +2889,8 @@ var TenantRepository = class {
    * Mark tenant phone as verified
    * @param id - Tenant UUID
    * @returns Updated tenant
+   * @throws Error if no phone number is set (enforces invariant)
+   * @remarks Enforces invariant: phoneVerified can only be true when phoneNumber exists
    */
   async markPhoneVerified(id) {
     const current = await this.prisma.tenant.findUnique({
@@ -3186,6 +3199,475 @@ var OnboardingRepository = class {
     }
   }
 };
+
+// src/onboarding/OnboardingService.ts
+import { createHmac as createHmac2, randomBytes as randomBytes2 } from "crypto";
+var STATE_TRANSITIONS = {
+  "WELCOME": "PHONE_VERIFICATION",
+  "PHONE_VERIFICATION": "PHONE_VERIFY",
+  "PHONE_VERIFY": "SCHEDULE_INPUT",
+  "SCHEDULE_INPUT": "SCHEDULE_CONFIRM",
+  "SCHEDULE_CONFIRM": "SERVICE_INPUT",
+  "SERVICE_INPUT": "SERVICE_CONFIRM",
+  "SERVICE_CONFIRM": "INTEGRATIONS",
+  "INTEGRATIONS": "DEPOSITS",
+  "DEPOSITS": "COMPLETE",
+  "COMPLETE": null
+};
+var DAY_OF_WEEK_MAP = {
+  "Sunday": 0,
+  "Monday": 1,
+  "Tuesday": 2,
+  "Wednesday": 3,
+  "Thursday": 4,
+  "Friday": 5,
+  "Saturday": 6
+};
+function normalizePhoneNumber(phone) {
+  if (!phone) return "";
+  const trimmed = phone.trim();
+  if (trimmed === "") return "";
+  const hasPlus = trimmed.startsWith("+");
+  const digitsOnly = trimmed.replace(/[^\d]/g, "");
+  return hasPlus ? `+${digitsOnly}` : digitsOnly;
+}
+function isValidPhoneNumber(phone) {
+  if (!phone) return false;
+  const digits = phone.startsWith("+") ? phone.slice(1) : phone;
+  return digits.length >= 10 && digits.length <= 15;
+}
+var OnboardingService = class {
+  constructor(deps) {
+    this.llmProvider = deps.llmProvider;
+    this.onboardingRepository = deps.onboardingRepository;
+    this.tenantRepository = deps.tenantRepository;
+    this.serviceRepository = deps.serviceRepository;
+    this.staffRepository = deps.staffRepository;
+  }
+  /**
+   * Get the next step in the onboarding flow
+   * @param currentStep - Current onboarding step
+   * @returns Next step or null if complete
+   */
+  getNextStep(currentStep) {
+    return STATE_TRANSITIONS[currentStep];
+  }
+  /**
+   * Advance to the next step in the onboarding flow
+   * @param tenantId - Tenant UUID
+   * @param currentStep - Current step
+   * @returns Updated session or null if already complete
+   */
+  async advanceStep(tenantId, currentStep) {
+    const nextStep = this.getNextStep(currentStep);
+    if (!nextStep) return null;
+    return this.onboardingRepository.updateStep(tenantId, nextStep);
+  }
+  // ============================================
+  // Phone Verification Methods
+  // ============================================
+  /**
+   * Send verification code to phone number (stub for now)
+   * **Validates: Requirements 2.3**
+   * 
+   * @param tenantId - Tenant UUID
+   * @param phone - Raw phone number
+   * @returns Verification result
+   */
+  async sendVerificationCode(tenantId, phone) {
+    const normalized = normalizePhoneNumber(phone);
+    if (!isValidPhoneNumber(normalized)) {
+      return {
+        success: false,
+        message: "Please enter a valid phone number (e.g., +1 234-567-8900)"
+      };
+    }
+    await this.tenantRepository.updatePhoneNumber(tenantId, normalized);
+    return {
+      success: true,
+      message: "Verification code sent! Please check your phone."
+    };
+  }
+  /**
+   * Verify the code entered by user
+   * **Validates: Requirements 2.5, 2.6**
+   * 
+   * @param tenantId - Tenant UUID
+   * @param code - Verification code
+   * @returns Verification result
+   */
+  async verifyCode(tenantId, code) {
+    const isDev = process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
+    const allowStub = process.env.ONBOARDING_ALLOW_STUB === "true";
+    if (isDev || allowStub) {
+      if (!/^\d{4}$/.test(code)) {
+        return {
+          success: false,
+          message: "Please enter a valid 4-digit code."
+        };
+      }
+      await this.tenantRepository.markPhoneVerified(tenantId);
+      return {
+        success: true,
+        message: "Phone number verified successfully! (Stub)"
+      };
+    }
+    const secret = process.env.NEXTAUTH_SECRET || process.env.APP_SECRET || "log-anonymization-secret";
+    const anonymizedId = createHmac2("sha256", secret).update(tenantId).digest("hex").substring(0, 10);
+    console.warn(`[OnboardingService] SMS verification attempted but not configured for tenant ${anonymizedId} (anonymized)`);
+    return {
+      success: false,
+      message: "SMS verification service is not currently available. Please contact support."
+    };
+  }
+  // ============================================
+  // Schedule Parsing and Persistence
+  // ============================================
+  /**
+   * Parse natural language schedule description
+   * **Validates: Requirements 3.2, 3.5**
+   * 
+   * @param input - Natural language schedule description
+   * @returns Parse result with schedule or error
+   */
+  async parseSchedule(input) {
+    if (!this.llmProvider) {
+      return {
+        success: false,
+        error: "LLM provider not configured. Cannot parse schedule."
+      };
+    }
+    try {
+      const schedule = await this.llmProvider.parseSchedule(input);
+      return { success: true, data: schedule };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to parse schedule";
+      return {
+        success: false,
+        error: `I couldn't understand that schedule. ${message} Try something like "Monday to Friday 9am-5pm, Saturday 10am-2pm, closed Sunday"`
+      };
+    }
+  }
+  /**
+   * Convert DaySchedule array to WorkingHours format for staff
+   * @param schedule - Array of DaySchedule from LLM
+   * @returns WorkingHours object
+   */
+  convertToWorkingHours(schedule) {
+    const workingHours = {};
+    const normalizeDay = (d) => {
+      const normalized = d.trim().toLowerCase();
+      const map = {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday",
+        "monday": "Monday",
+        "tuesday": "Tuesday",
+        "wednesday": "Wednesday",
+        "thursday": "Thursday",
+        "friday": "Friday",
+        "saturday": "Saturday",
+        "sunday": "Sunday"
+      };
+      for (const [key, value] of Object.entries(map)) {
+        if (normalized === key) return value;
+      }
+      return d;
+    };
+    for (const day of schedule) {
+      const normalizedDay = normalizeDay(day.dayOfWeek);
+      const dayIndex = DAY_OF_WEEK_MAP[normalizedDay];
+      if (dayIndex === void 0) {
+        console.warn(`[OnboardingService] Failed to map day of week: "${day.dayOfWeek}" (normalized: "${normalizedDay}") in schedule item:`, day);
+        continue;
+      }
+      if (day.isOpen) {
+        workingHours[dayIndex] = {
+          start: day.openTime,
+          end: day.closeTime
+        };
+      } else {
+        workingHours[dayIndex] = null;
+      }
+    }
+    return workingHours;
+  }
+  /**
+   * Save confirmed schedule to tenant's staff
+   * **Validates: Requirements 3.8**
+   * 
+   * @param tenantId - Tenant UUID
+   * @param schedule - Confirmed schedule
+   */
+  async saveSchedule(tenantId, schedule) {
+    const workingHours = this.convertToWorkingHours(schedule);
+    const staffList = await this.staffRepository.findByTenant(tenantId);
+    if (staffList.length === 0) {
+      const tenant = await this.tenantRepository.findById(tenantId);
+      if (!tenant) {
+        throw new Error("Tenant not found");
+      }
+      await this.staffRepository.upsertDefaultStaff({
+        tenantId,
+        name: tenant.businessName,
+        email: `owner@${tenant.slug}.local`,
+        workingHours
+      });
+    } else {
+      await this.staffRepository.update(staffList[0].id, { workingHours });
+    }
+  }
+  // ============================================
+  // Service Parsing and Persistence
+  // ============================================
+  /**
+   * Parse natural language service description
+   * **Validates: Requirements 4.2, 4.5**
+   * 
+   * @param input - Natural language service description
+   * @returns Parse result with services or error
+   */
+  async parseServices(input) {
+    if (!this.llmProvider) {
+      return {
+        success: false,
+        error: "LLM provider not configured. Cannot parse services."
+      };
+    }
+    try {
+      const services = await this.llmProvider.parseServices(input);
+      return { success: true, data: services };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to parse services";
+      return {
+        success: false,
+        error: `I couldn't understand those services. ${message} Try something like "Haircut $50 (60 min), Color $120 (90 min)"`
+      };
+    }
+  }
+  /**
+   * Save confirmed services to tenant
+   * **Validates: Requirements 4.8**
+   * 
+   * @param tenantId - Tenant UUID
+   * @param services - Confirmed services
+   */
+  async saveServices(tenantId, services) {
+    for (const service of services) {
+      const input = {
+        tenantId,
+        name: service.name,
+        durationMinutes: service.durationMinutes,
+        price: service.price
+      };
+      await this.serviceRepository.create(input);
+    }
+  }
+  // ============================================
+  // Integration OAuth Helpers
+  // ============================================
+  /**
+   * Generate a signed state token for OAuth to prevent CSRF
+   * @param tenantId - Tenant UUID
+   * @returns Signed state token
+   */
+  generateOAuthState(tenantId) {
+    const nonce = randomBytes2(16).toString("hex");
+    const timestamp = Date.now();
+    const data = JSON.stringify({ tenantId, nonce, timestamp });
+    let secret = process.env.NEXTAUTH_SECRET || process.env.APP_SECRET;
+    if (!secret) {
+      if (process.env.NODE_ENV === "production") {
+        throw new Error("OAuth state generation failed: Missing application secret (NEXTAUTH_SECRET or APP_SECRET)");
+      }
+      console.warn("[OnboardingService] Using insecure fallback secret for OAuth state. Set NEXTAUTH_SECRET or APP_SECRET.");
+      secret = "temp-secret-change-me";
+    }
+    const signature = createHmac2("sha256", secret).update(data).digest("hex");
+    return Buffer.from(JSON.stringify({ data, signature })).toString("base64");
+  }
+  /**
+   * Initiate OAuth flow for an integration
+   * **Validates: Requirements 5.4**
+   * 
+   * @param provider - Integration provider name
+   * @param tenantId - Tenant UUID
+   * @param redirectUri - OAuth callback URI
+   * @returns OAuth initiation result with auth URL
+   */
+  async initiateOAuth(provider, tenantId, redirectUri) {
+    const state = this.generateOAuthState(tenantId);
+    const oauthUrls = {
+      instagram: `https://api.instagram.com/oauth/authorize?client_id=INSTAGRAM_CLIENT_ID&redirect_uri=${encodeURIComponent(redirectUri)}&scope=user_profile,user_media&response_type=code&state=${state}`,
+      stripe: `https://connect.stripe.com/oauth/authorize?client_id=STRIPE_CLIENT_ID&redirect_uri=${encodeURIComponent(redirectUri)}&scope=read_write&response_type=code&state=${state}`,
+      google: `https://accounts.google.com/o/oauth2/v2/auth?client_id=GOOGLE_CLIENT_ID&redirect_uri=${encodeURIComponent(redirectUri)}&scope=https://www.googleapis.com/auth/calendar&response_type=code&state=${state}&access_type=offline`
+    };
+    const authUrl = oauthUrls[provider];
+    if (!authUrl) {
+      return {
+        success: false,
+        error: `Unknown provider: ${provider}`
+      };
+    }
+    return {
+      success: true,
+      authUrl
+    };
+  }
+  /**
+   * Handle OAuth callback
+   * **Validates: Requirements 5.4**
+   * 
+   * @param provider - Integration provider name
+   * @param code - Authorization code from OAuth callback
+   * @param tenantId - Tenant UUID
+   * @returns Success status
+   */
+  async handleOAuthCallback(provider, code, tenantId) {
+    if (!code) {
+      return {
+        success: false,
+        error: "No authorization code provided"
+      };
+    }
+    return { success: true };
+  }
+  // ============================================
+  // Deposit Logic
+  // ============================================
+  /**
+   * Enable deposits for tenant
+   * **Validates: Requirements 6.2, 6.4**
+   * 
+   * @param tenantId - Tenant UUID
+   * @returns Deposit enablement result
+   */
+  async enableDeposits(tenantId) {
+    const tenant = await this.tenantRepository.findById(tenantId);
+    if (!tenant) {
+      return {
+        success: false,
+        requiresStripe: false,
+        message: "Tenant not found"
+      };
+    }
+    const settings = tenant.settings;
+    const stripeConnected = settings?.stripeConnected ?? false;
+    if (!stripeConnected) {
+      return {
+        success: false,
+        requiresStripe: true,
+        message: "Please connect your Stripe account first to enable deposits."
+      };
+    }
+    await this.tenantRepository.updateDepositPreference(tenantId, true);
+    return {
+      success: true,
+      requiresStripe: false,
+      message: "Deposits enabled successfully!"
+    };
+  }
+  /**
+   * Skip deposits for tenant
+   * @param tenantId - Tenant UUID
+   */
+  async skipDeposits(tenantId) {
+    await this.tenantRepository.updateDepositPreference(tenantId, false);
+  }
+  // ============================================
+  // Session Persistence
+  // ============================================
+  /**
+   * Save session messages to persistence
+   * **Validates: Requirements 10.1**
+   * 
+   * @param tenantId - Tenant UUID
+   * @param messages - Array of messages to save
+   * @param currentStep - Current onboarding step
+   */
+  async saveSession(tenantId, messages, currentStep) {
+    let serializedMessages;
+    try {
+      const seen = /* @__PURE__ */ new WeakSet();
+      serializedMessages = JSON.stringify(messages, (key, value) => {
+        if (typeof value === "bigint") {
+          return value.toString();
+        }
+        if (typeof value === "object" && value !== null) {
+          if (seen.has(value)) {
+            return "[Circular Reference]";
+          }
+          seen.add(value);
+        }
+        return value;
+      });
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      throw new ErrorWithCode(
+        `Failed to serialize onboarding session messages for tenant ${tenantId} at step ${currentStep}: ${errorMessage}`,
+        "SERIALIZATION_ERROR"
+      );
+    }
+    await this.onboardingRepository.saveSession({
+      tenantId,
+      currentStep,
+      messages: serializedMessages
+    });
+  }
+  /**
+   * Load session from persistence
+   * **Validates: Requirements 10.2**
+   * 
+   * @param tenantId - Tenant UUID
+   * @returns Session data or null if not found
+   */
+  async loadSession(tenantId) {
+    const session = await this.onboardingRepository.loadSession(tenantId);
+    if (!session) {
+      return null;
+    }
+    let messages = [];
+    if (typeof session.messages === "string") {
+      try {
+        messages = JSON.parse(session.messages);
+      } catch (error) {
+        console.error("[OnboardingService] Failed to parse session messages:", error);
+      }
+    } else if (Array.isArray(session.messages)) {
+      messages = session.messages;
+    }
+    return {
+      messages,
+      currentStep: session.currentStep
+    };
+  }
+  // ============================================
+  // Completion Logic
+  // ============================================
+  /**
+   * Complete the onboarding flow
+   * **Validates: Requirements 9.2**
+   * 
+   * @param tenantId - Tenant UUID
+   */
+  async completeOnboarding(tenantId) {
+    await this.onboardingRepository.markComplete(tenantId);
+    await this.tenantRepository.markOnboardingComplete(tenantId);
+  }
+  /**
+   * Check if tenant has completed onboarding
+   * @param tenantId - Tenant UUID
+   * @returns True if onboarding is complete
+   */
+  async isOnboardingComplete(tenantId) {
+    const tenant = await this.tenantRepository.findById(tenantId);
+    return tenant?.onboardingCompleted ?? false;
+  }
+};
 export {
   AuthError,
   AuthRepository,
@@ -3201,6 +3683,7 @@ export {
   JwtValidator,
   NotFoundError,
   OnboardingRepository,
+  OnboardingService,
   ServiceRepository,
   ServiceService,
   StaffRepository,

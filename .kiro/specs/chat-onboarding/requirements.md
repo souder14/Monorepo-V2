@@ -104,7 +104,8 @@ These interfaces are referenced in Requirements 3, 4, 10, and 11 for structured 
 5. WHEN service parsing fails THEN the system SHALL ask the user to rephrase with example formats
 6. WHEN the service Interactive_Card is displayed THEN the user SHALL be able to edit service names, prices, and durations
 7. WHEN the service Interactive_Card is displayed THEN the user SHALL be able to add or remove services
-8. WHEN the user confirms services THEN the system SHALL persist the service data to the tenant
+8. WHEN a user adds a new service THEN the system SHALL provide default values that pass validation requirements
+9. WHEN the user confirms services THEN the system SHALL persist the service data to the tenant
 
 ### Requirement 5
 
@@ -172,6 +173,8 @@ These interfaces are referenced in Requirements 3, 4, 10, and 11 for structured 
 1. WHEN a message is created THEN the system SHALL serialize it to a JSON-compatible format
 2. WHEN a serialized message is loaded THEN the system SHALL deserialize it back to the original message structure
 3. WHEN serializing and deserializing a message THEN the round-trip SHALL produce an equivalent message object
+4. WHEN a message payload contains BigInt values THEN the system SHALL serialize them with a distinctive marker that prevents false-positive restoration
+5. WHEN a message payload contains string values matching BigInt patterns THEN the system SHALL preserve them as strings during round-trip serialization
 
 ### Requirement 11
 

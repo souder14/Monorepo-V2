@@ -382,14 +382,17 @@ describe('Progress Indicator Visibility Property', () => {
           const contentHeight = messageCount * avgMessageHeight;
           const progressIndicatorHeight = 80; // Fixed height
 
-          // Test at various scroll positions
+          // Calculate maximum valid scroll position
+          const maxScroll = Math.max(0, contentHeight - viewportHeight);
+
+          // Test at various scroll positions, clamped to valid range
           const scrollPositions = [
             0,
             contentHeight / 4,
             contentHeight / 2,
             (contentHeight * 3) / 4,
-            Math.max(0, contentHeight - viewportHeight),
-          ];
+            maxScroll,
+          ].map((pos) => Math.min(Math.max(0, pos), maxScroll));
 
           for (const scrollPosition of scrollPositions) {
             const state: ViewportState = {

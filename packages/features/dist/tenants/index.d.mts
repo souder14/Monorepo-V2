@@ -1,66 +1,6 @@
 import { PrismaClient } from '@prisma/client';
-import { JsonValue } from '@prisma/client/runtime/library';
-
-/**
- * Tenant feature types
- *
- * Types and interfaces for tenant management functionality.
- */
-
-/**
- * Tenant entity type with selected fields for performance
- */
-interface Tenant {
-    id: string;
-    slug: string;
-    businessName: string;
-    subdomain: string;
-    isActive: boolean;
-    settings: JsonValue;
-    aiConfig: JsonValue;
-    aiCredits: number;
-    onboardingCompleted: boolean;
-    onboardingCompletedAt: Date | null;
-    phoneNumber: string | null;
-    phoneVerified: boolean;
-    depositEnabled: boolean;
-    createdAt: Date;
-    updatedAt: Date;
-}
-/**
- * Input for creating a new tenant
- */
-interface CreateTenantInput {
-    slug: string;
-    businessName: string;
-    subdomain: string;
-    settings?: JsonValue;
-    aiConfig?: JsonValue;
-}
-/**
- * Input for updating a tenant
- */
-interface UpdateTenantInput {
-    businessName?: string;
-    settings?: JsonValue;
-    aiConfig?: JsonValue;
-    aiCredits?: number;
-    isActive?: boolean;
-}
-/**
- * Tenant repository interface
- */
-interface ITenantRepository {
-    findById(id: string): Promise<Tenant | null>;
-    findBySlug(slug: string): Promise<Tenant | null>;
-    findBySubdomain(subdomain: string): Promise<Tenant | null>;
-    create(data: CreateTenantInput): Promise<Tenant>;
-    update(id: string, data: UpdateTenantInput): Promise<Tenant>;
-    updatePhoneNumber(id: string, phoneNumber: string): Promise<Tenant>;
-    markPhoneVerified(id: string): Promise<Tenant>;
-    updateDepositPreference(id: string, enabled: boolean): Promise<Tenant>;
-    markOnboardingComplete(id: string): Promise<Tenant>;
-}
+import { I as ITenantRepository, T as Tenant, C as CreateTenantInput, U as UpdateTenantInput } from '../types-D_UymWAD.mjs';
+import '@prisma/client/runtime/library';
 
 /**
  * Tenant Repository
@@ -106,14 +46,18 @@ declare class TenantRepository implements ITenantRepository {
     /**
      * Update tenant phone number
      * @param id - Tenant UUID
-     * @param phoneNumber - Normalized phone number
+     * @param phoneNumber - Normalized phone number in E.164 format
      * @returns Updated tenant
+     * @remarks Always resets phoneVerified to false when phone number changes
+     * @security phoneNumber is PII - ensure proper encryption and logging policies
      */
     updatePhoneNumber(id: string, phoneNumber: string): Promise<Tenant>;
     /**
      * Mark tenant phone as verified
      * @param id - Tenant UUID
      * @returns Updated tenant
+     * @throws Error if no phone number is set (enforces invariant)
+     * @remarks Enforces invariant: phoneVerified can only be true when phoneNumber exists
      */
     markPhoneVerified(id: string): Promise<Tenant>;
     /**
@@ -220,4 +164,4 @@ declare class TenantService {
     updateTenant(tenantId: string, data: UpdateTenantInput): Promise<Tenant>;
 }
 
-export { type CreateTenantInput, type ITenantRepository, type Tenant, TenantRepository, type TenantResolutionContext, TenantService, type TenantServiceDeps, type UpdateTenantInput };
+export { CreateTenantInput, ITenantRepository, Tenant, TenantRepository, type TenantResolutionContext, TenantService, type TenantServiceDeps, UpdateTenantInput };

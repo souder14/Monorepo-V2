@@ -19,7 +19,7 @@ export default function OnboardingPage() {
     const { isDark, toggleTheme } = useTheme();
     const [currentStep, setCurrentStep] = useState<OnboardingStep>('connect');
 
-    const tenantSlug = typeof params.tenant === 'string' ? params.tenant : '';
+    const tenantSlug = params && typeof params.tenant === 'string' ? params.tenant : '';
     const businessName = tenant?.business_name || tenantSlug || 'Business';
 
     const handleStepClick = (step: OnboardingStep) => {

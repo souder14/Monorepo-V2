@@ -13,6 +13,7 @@ export default defineConfig({
     'src/users/index.ts',
     'src/availability/index.ts',
     'src/bookings/index.ts',
+    'src/onboarding/index.ts',
   ],
   format: ['cjs', 'esm'],
   dts: true,

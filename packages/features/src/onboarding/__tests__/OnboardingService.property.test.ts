@@ -21,7 +21,7 @@ import type {
 import type { IOnboardingRepository, OnboardingSession, OnboardingStep } from '../types';
 import type { ITenantRepository, Tenant } from '../../tenants/types';
 import type { IServiceRepository, Service, CreateServiceInput } from '../../services/types';
-import type { IStaffRepository, Staff, CreateStaffInput, WorkingHours } from '../../staff/types';
+import type { IStaffRepository, Staff, CreateStaffInput, UpsertDefaultStaffInput, WorkingHours } from '../../staff/types';
 import { Decimal } from '@prisma/client/runtime/library';
 
 /**
@@ -185,7 +185,7 @@ const createMockStaffRepository = (): IStaffRepository => {
       staffList.push(staff);
       return staff;
     }),
-    upsertDefaultStaff: vi.fn().mockImplementation(async (data: CreateStaffInput): Promise<Staff> => {
+    upsertDefaultStaff: vi.fn().mockImplementation(async (data: UpsertDefaultStaffInput): Promise<Staff> => {
       const existing = staffList.find(s => s.tenantId === data.tenantId && s.email === data.email);
       if (existing) {
         existing.workingHours = (data.workingHours ?? {}) as WorkingHours;

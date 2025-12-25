@@ -14,6 +14,7 @@ export type { JsonValue };
 export type OnboardingStep =
   | 'WELCOME'
   | 'PHONE_VERIFICATION'
+  | 'PHONE_VERIFY'
   | 'SCHEDULE_INPUT'
   | 'SCHEDULE_CONFIRM'
   | 'SERVICE_INPUT'

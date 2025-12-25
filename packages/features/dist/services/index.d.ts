@@ -1,78 +1,7 @@
 import { PrismaClient } from '@prisma/client';
-import { Decimal } from '@prisma/client/runtime/library';
-
-/**
- * Service feature types
- *
- * Types and interfaces for service management functionality.
- */
-
-/**
- * Service entity type with selected fields for performance
- */
-interface Service {
-    id: string;
-    tenantId: string;
-    name: string;
-    description: string | null;
-    durationMinutes: number;
-    price: Decimal;
-    category: string;
-    color: string;
-    isActive: boolean;
-    requiresDeposit: boolean;
-    depositAmount: Decimal;
-    createdAt: Date;
-    updatedAt: Date;
-}
-/**
- * Input for creating a new service
- */
-interface CreateServiceInput {
-    tenantId: string;
-    name: string;
-    description?: string;
-    durationMinutes: number;
-    price: number;
-    category?: string;
-    color?: string;
-    requiresDeposit?: boolean;
-    depositAmount?: number;
-}
-/**
- * Input for updating a service
- */
-interface UpdateServiceInput {
-    name?: string;
-    description?: string | null;
-    durationMinutes?: number;
-    price?: number;
-    category?: string;
-    color?: string;
-    isActive?: boolean;
-    requiresDeposit?: boolean;
-    depositAmount?: number;
-}
-/**
- * Filter options for querying services
- */
-interface ServiceFilter {
-    tenantId: string;
-    category?: string;
-    isActive?: boolean;
-}
-/**
- * Service repository interface
- */
-interface IServiceRepository {
-    findById(id: string): Promise<Service | null>;
-    findByTenant(tenantId: string): Promise<Service[]>;
-    findByCategory(tenantId: string, category: string): Promise<Service[]>;
-    findActive(tenantId: string): Promise<Service[]>;
-    create(data: CreateServiceInput): Promise<Service>;
-    update(id: string, data: UpdateServiceInput): Promise<Service>;
-    delete(id: string): Promise<void>;
-}
+import { I as IServiceRepository, S as Service, C as CreateServiceInput, U as UpdateServiceInput } from '../types-DZu4DF9M.js';
+export { a as ServiceFilter } from '../types-DZu4DF9M.js';
+import '@prisma/client/runtime/library';
 
 /**
  * Service Repository
@@ -246,4 +175,4 @@ declare class ServiceService {
     deleteService(serviceId: string): Promise<void>;
 }
 
-export { type CreateServiceInput, type IServiceRepository, type Service, type ServiceFilter, ServiceRepository, ServiceService, type ServiceServiceDeps, type UpdateServiceInput };
+export { CreateServiceInput, IServiceRepository, Service, ServiceRepository, ServiceService, type ServiceServiceDeps, UpdateServiceInput };

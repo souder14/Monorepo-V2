@@ -22,6 +22,8 @@ interface ChatInputProps {
   hasError?: boolean;
   /** Whether the input should auto-focus */
   autoFocus?: boolean;
+  /** Optional error message to display */
+  errorMessage?: string;
   /** Optional className for additional styling */
   className?: string;
 }
@@ -46,16 +48,17 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   inputType = 'text',
   hasError = false,
   autoFocus = true,
+  errorMessage,
   className,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Auto-focus on mount and when error clears
   useEffect(() => {
-    if (autoFocus && !disabled && inputRef.current) {
+    if (autoFocus && !disabled && !hasError && inputRef.current) {
       inputRef.current.focus();
     }
-  }, [autoFocus, disabled]);
+  }, [autoFocus, disabled, hasError]);
 
   // Re-focus after error state changes (input is preserved)
   useEffect(() => {
@@ -113,7 +116,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           disabled={isDisabled}
           aria-label="Chat message input"
           aria-invalid={hasError}
-          aria-describedby={hasError ? "input-error" : undefined}
+          aria-describedby={hasError && errorMessage ? "input-error" : undefined}
           autoComplete={inputType === 'tel' ? 'tel' : 'off'}
           className={cn(
             "w-full px-4 py-2.5 rounded-full border text-sm transition-all duration-200",
@@ -125,6 +128,15 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             !isDisabled && !hasError && "hover:border-slate-400"
           )}
         />
+        {hasError && errorMessage && (
+          <div
+            id="input-error"
+            role="alert"
+            className="mt-1 px-4 text-xs text-red-500"
+          >
+            {errorMessage}
+          </div>
+        )}
       </div>
 
       <button

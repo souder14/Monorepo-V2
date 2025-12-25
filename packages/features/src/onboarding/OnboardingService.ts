@@ -12,6 +12,7 @@ import type { ITenantRepository, Tenant } from '../tenants/types';
 import type { IServiceRepository, CreateServiceInput } from '../services/types';
 import type { IStaffRepository, WorkingHours } from '../staff/types';
 import { createHmac, randomBytes } from 'crypto';
+import { ErrorWithCode } from '../shared/errors';
 
 /**
  * DaySchedule from chat-onboarding types
@@ -88,7 +89,8 @@ export interface DepositResult {
  */
 const STATE_TRANSITIONS: Record<OnboardingStep, OnboardingStep | null> = {
   'WELCOME': 'PHONE_VERIFICATION',
-  'PHONE_VERIFICATION': 'SCHEDULE_INPUT',
+  'PHONE_VERIFICATION': 'PHONE_VERIFY',
+  'PHONE_VERIFY': 'SCHEDULE_INPUT',
   'SCHEDULE_INPUT': 'SCHEDULE_CONFIRM',
   'SCHEDULE_CONFIRM': 'SERVICE_INPUT',
   'SERVICE_INPUT': 'SERVICE_CONFIRM',
@@ -154,7 +156,7 @@ export function isValidPhoneNumber(phone: string): boolean {
  * Dependencies for OnboardingService
  */
 export interface OnboardingServiceDeps {
-  llmProvider: ILLMProvider;
+  llmProvider?: ILLMProvider;
   onboardingRepository: IOnboardingRepository;
   tenantRepository: ITenantRepository;
   serviceRepository: IServiceRepository;
@@ -173,7 +175,7 @@ export interface OnboardingServiceDeps {
  * - Completion handling
  */
 export class OnboardingService {
-  private readonly llmProvider: ILLMProvider;
+  private readonly llmProvider: ILLMProvider | undefined;
   private readonly onboardingRepository: IOnboardingRepository;
   private readonly tenantRepository: ITenantRepository;
   private readonly serviceRepository: IServiceRepository;
@@ -306,6 +308,13 @@ export class OnboardingService {
    * @returns Parse result with schedule or error
    */
   async parseSchedule(input: string): Promise<ParseResult<DaySchedule[]>> {
+    if (!this.llmProvider) {
+      return {
+        success: false,
+        error: 'LLM provider not configured. Cannot parse schedule.',
+      };
+    }
+    
     try {
       const schedule = await this.llmProvider.parseSchedule(input);
       return { success: true, data: schedule };
@@ -405,6 +414,13 @@ export class OnboardingService {
    * @returns Parse result with services or error
    */
   async parseServices(input: string): Promise<ParseResult<ServiceItem[]>> {
+    if (!this.llmProvider) {
+      return {
+        success: false,
+        error: 'LLM provider not configured. Cannot parse services.',
+      };
+    }
+    
     try {
       const services = await this.llmProvider.parseServices(input);
       return { success: true, data: services };
@@ -586,6 +602,79 @@ export class OnboardingService {
    */
   async skipDeposits(tenantId: string): Promise<void> {
     await this.tenantRepository.updateDepositPreference(tenantId, false);
+  }
+
+  // ============================================
+  // Session Persistence
+  // ============================================
+
+  /**
+   * Save session messages to persistence
+   * **Validates: Requirements 10.1**
+   * 
+   * @param tenantId - Tenant UUID
+   * @param messages - Array of messages to save
+   * @param currentStep - Current onboarding step
+   */
+  async saveSession(
+    tenantId: string,
+    messages: unknown[],
+    currentStep: OnboardingStep
+  ): Promise<void> {
+    let serializedMessages: string;
+
+    try {
+      // Serialize messages directly - genuine circular references will throw and be caught below
+      serializedMessages = JSON.stringify(messages);
+    } catch (error) {
+      // Wrap serialization error with context
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      throw new ErrorWithCode(
+        `Failed to serialize onboarding session messages for tenant ${tenantId} at step ${currentStep}: ${errorMessage}`,
+        "SERIALIZATION_ERROR"
+      );
+    }
+
+    // Save to repository
+    await this.onboardingRepository.saveSession({
+      tenantId,
+      currentStep,
+      messages: serializedMessages,
+    });
+  }
+
+  /**
+   * Load session from persistence
+   * **Validates: Requirements 10.2**
+   * 
+   * @param tenantId - Tenant UUID
+   * @returns Session data or null if not found
+   */
+  async loadSession(
+    tenantId: string
+  ): Promise<{ messages: unknown[]; currentStep: OnboardingStep } | null> {
+    const session = await this.onboardingRepository.loadSession(tenantId);
+    
+    if (!session) {
+      return null;
+    }
+    
+    // Deserialize messages from JSON
+    let messages: unknown[] = [];
+    if (typeof session.messages === 'string') {
+      try {
+        messages = JSON.parse(session.messages);
+      } catch (error) {
+        console.error('[OnboardingService] Failed to parse session messages:', error);
+      }
+    } else if (Array.isArray(session.messages)) {
+      messages = session.messages;
+    }
+    
+    return {
+      messages,
+      currentStep: session.currentStep,
+    };
   }
 
   // ============================================

@@ -214,8 +214,7 @@ describe('Chat Input Preservation Property', () => {
 
   it('should not submit empty or whitespace-only input', () => {
     /**
-     * Feature: chat-onboarding, Property 20: Error preserves input
-     * Empty or whitespace-only input should not be submitted.
+     * Feature: chat-onboarding — validate that empty or whitespace-only input is rejected and the input value is preserved
      */
     fc.assert(
       fc.property(
@@ -240,8 +239,7 @@ describe('Chat Input Preservation Property', () => {
 
   it('should submit valid input successfully', () => {
     /**
-     * Feature: chat-onboarding, Property 20: Error preserves input
-     * Valid input should be submitted successfully.
+     * Feature: chat-onboarding — Valid input should be submitted successfully
      */
     fc.assert(
       fc.property(nonEmptyStringArb, (inputValue) => {
@@ -261,8 +259,7 @@ describe('Chat Input Preservation Property', () => {
 
   it('should not allow input changes when disabled', () => {
     /**
-     * Feature: chat-onboarding, Property 20: Error preserves input
-     * Disabled input should not accept changes.
+     * Feature: chat-onboarding — Disabled input should not accept changes
      */
     fc.assert(
       fc.property(
@@ -287,8 +284,7 @@ describe('Chat Input Preservation Property', () => {
 
   it('should not submit when disabled', () => {
     /**
-     * Feature: chat-onboarding, Property 20: Error preserves input
-     * Disabled input should not allow submission.
+     * Feature: chat-onboarding, Property: Disabled input should not allow submission and should preserve value
      */
     fc.assert(
       fc.property(nonEmptyStringArb, (inputValue) => {
