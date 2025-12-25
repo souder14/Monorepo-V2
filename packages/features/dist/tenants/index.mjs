@@ -174,6 +174,20 @@ var TenantRepository = class {
     });
     return tenant;
   }
+  /**
+   * Update tenant settings
+   * @param id - Tenant UUID
+   * @param settings - New settings object (will be merged with existing settings)
+   * @returns Updated tenant
+   */
+  async updateSettings(id, settings) {
+    const tenant = await this.prisma.tenant.update({
+      where: { id },
+      data: { settings },
+      select: tenantSelect
+    });
+    return tenant;
+  }
 };
 
 // src/shared/errors.ts

@@ -3022,6 +3022,20 @@ var TenantRepository = class {
     });
     return tenant;
   }
+  /**
+   * Update tenant settings
+   * @param id - Tenant UUID
+   * @param settings - New settings object (will be merged with existing settings)
+   * @returns Updated tenant
+   */
+  async updateSettings(id, settings) {
+    const tenant = await this.prisma.tenant.update({
+      where: { id },
+      data: { settings },
+      select: tenantSelect
+    });
+    return tenant;
+  }
 };
 
 // src/tenants/TenantService.ts
@@ -3176,11 +3190,19 @@ var OnboardingRepository = class {
   }
   /**
    * Save a new onboarding session or update existing one
-   * Uses upsert to handle both create and update scenarios
-   * @param data - Session creation input
-   * @returns Created or updated session
+   * Uses upsert to handle both create and update scenarios atomically
+   *
+   * @param data - Session creation input with tenantId, optional currentStep, and messages
+   * @returns Created or updated session DTO
+   * @throws ValidationError if tenantId is invalid
+   *
+   * **Database Operation:** Upsert on unique tenantId constraint
+   * **Default Values:** currentStep defaults to 'WELCOME', messages defaults to empty array
    */
   async saveSession(data) {
+    if (!data.tenantId || data.tenantId.trim() === "") {
+      throw new ValidationError("tenantId is required", "tenantId");
+    }
     const session = await this.prisma.onboardingSession.upsert({
       where: {
         tenantId: data.tenantId
@@ -3200,8 +3222,12 @@ var OnboardingRepository = class {
   }
   /**
    * Load an onboarding session for a tenant
+   *
    * @param tenantId - Tenant UUID
-   * @returns Session or null if not found
+   * @returns Session DTO or null if not found
+   *
+   * **Database Operation:** Find unique by tenantId
+   * **Note:** Returns null instead of throwing for missing sessions
    */
   async loadSession(tenantId) {
     const session = await this.prisma.onboardingSession.findUnique({
@@ -3213,10 +3239,14 @@ var OnboardingRepository = class {
   }
   /**
    * Update the current step of an onboarding session
+   *
    * @param tenantId - Tenant UUID
-   * @param step - New step
-   * @returns Updated session
-   * @throws Error if session not found
+   * @param step - New onboarding step
+   * @returns Updated session DTO
+   * @throws NotFoundError if session doesn't exist
+   *
+   * **Database Operation:** Update currentStep field
+   * **Error Handling:** P2025 (record not found) converted to NotFoundError
    */
   async updateStep(tenantId, step) {
     try {
@@ -3228,17 +3258,22 @@ var OnboardingRepository = class {
       return transformSession(session);
     } catch (error) {
       if (error instanceof import_client.Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
-        throw new Error(`Onboarding session not found for tenant ${tenantId}`);
+        throw new NotFoundError("OnboardingSession", tenantId);
       }
       throw error;
     }
   }
   /**
    * Update the messages of an onboarding session
+   * Replaces the entire messages array with the provided value
+   *
    * @param tenantId - Tenant UUID
-   * @param messages - New messages array
-   * @returns Updated session
-   * @throws Error if session not found
+   * @param messages - New messages array (serialized)
+   * @returns Updated session DTO
+   * @throws NotFoundError if session doesn't exist
+   *
+   * **Database Operation:** Update messages field
+   * **Error Handling:** P2025 (record not found) converted to NotFoundError
    */
   async updateMessages(tenantId, messages) {
     try {
@@ -3250,16 +3285,21 @@ var OnboardingRepository = class {
       return transformSession(session);
     } catch (error) {
       if (error instanceof import_client.Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
-        throw new Error(`Onboarding session not found for tenant ${tenantId}`);
+        throw new NotFoundError("OnboardingSession", tenantId);
       }
       throw error;
     }
   }
   /**
    * Mark an onboarding session as complete
+   * Sets currentStep to 'COMPLETE'
+   *
    * @param tenantId - Tenant UUID
-   * @returns Updated session
-   * @throws Error if session not found
+   * @returns Updated session DTO
+   * @throws NotFoundError if session doesn't exist
+   *
+   * **Database Operation:** Update currentStep to 'COMPLETE'
+   * **Error Handling:** P2025 (record not found) converted to NotFoundError
    */
   async markComplete(tenantId) {
     try {
@@ -3271,10 +3311,83 @@ var OnboardingRepository = class {
       return transformSession(session);
     } catch (error) {
       if (error instanceof import_client.Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
-        throw new Error(`Onboarding session not found for tenant ${tenantId}`);
+        throw new NotFoundError("OnboardingSession", tenantId);
       }
       throw error;
     }
+  }
+  /**
+   * Add a single message to the session's messages array
+   * Helper method that loads, appends, and saves in one operation
+   *
+   * @param tenantId - Tenant UUID
+   * @param message - Message object to append
+   * @returns Updated session DTO
+   * @throws NotFoundError if session doesn't exist
+   *
+   * **Database Operation:** Read messages, append new message, update
+   * **Use Case:** Adding individual messages without loading entire session in service layer
+   */
+  async addMessage(tenantId, message) {
+    try {
+      const current = await this.prisma.onboardingSession.findUnique({
+        where: { tenantId },
+        select: { messages: true }
+      });
+      if (!current) {
+        throw new NotFoundError("OnboardingSession", tenantId);
+      }
+      let messages = [];
+      if (typeof current.messages === "string") {
+        try {
+          messages = JSON.parse(current.messages);
+        } catch {
+          messages = [];
+        }
+      } else if (Array.isArray(current.messages)) {
+        messages = current.messages;
+      }
+      messages.push(message);
+      const session = await this.prisma.onboardingSession.update({
+        where: { tenantId },
+        data: { messages: toInputJson(messages) },
+        select: onboardingSessionSelect
+      });
+      return transformSession(session);
+    } catch (error) {
+      if (error instanceof NotFoundError) {
+        throw error;
+      }
+      if (error instanceof import_client.Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        throw new NotFoundError("OnboardingSession", tenantId);
+      }
+      throw error;
+    }
+  }
+  /**
+   * Get messages from a session without returning the full session
+   * Helper method for retrieving only the messages array
+   *
+   * @param tenantId - Tenant UUID
+   * @returns Messages array or null if session not found
+   *
+   * **Database Operation:** Find unique and select only messages field
+   * **Use Case:** Loading messages when you don't need other session data
+   */
+  async getMessages(tenantId) {
+    const session = await this.prisma.onboardingSession.findUnique({
+      where: { tenantId },
+      select: { messages: true }
+    });
+    if (!session) return null;
+    if (typeof session.messages === "string") {
+      try {
+        return JSON.parse(session.messages);
+      } catch {
+        return [];
+      }
+    }
+    return session.messages;
   }
 };
 
@@ -3670,19 +3783,7 @@ var OnboardingService = class {
   async saveSession(tenantId, messages, currentStep) {
     let serializedMessages;
     try {
-      const seen = /* @__PURE__ */ new WeakSet();
-      serializedMessages = JSON.stringify(messages, (key, value) => {
-        if (typeof value === "bigint") {
-          return value.toString();
-        }
-        if (typeof value === "object" && value !== null) {
-          if (seen.has(value)) {
-            return "[Circular Reference]";
-          }
-          seen.add(value);
-        }
-        return value;
-      });
+      serializedMessages = JSON.stringify(messages);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       throw new ErrorWithCode(

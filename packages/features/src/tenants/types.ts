@@ -87,4 +87,5 @@ export interface ITenantRepository {
   markPhoneVerified(id: string): Promise<Tenant>;
   updateDepositPreference(id: string, enabled: boolean): Promise<Tenant>;
   markOnboardingComplete(id: string): Promise<Tenant>;
+  updateSettings(id: string, settings: Record<string, unknown>): Promise<Tenant>;
 }

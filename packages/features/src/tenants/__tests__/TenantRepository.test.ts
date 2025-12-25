@@ -207,16 +207,16 @@ describe('TenantRepository - Onboarding Methods', () => {
       };
 
       // Mock finding the tenant (already completed)
-      mockPrisma.tenant.findUnique.mockResolvedValue({ 
-        ...baseTenant, 
-        onboardingCompleted: true 
+      mockPrisma.tenant.findUnique.mockResolvedValue({
+        ...baseTenant,
+        onboardingCompleted: true
       });
       mockPrisma.tenant.update.mockResolvedValue(mockTenant);
 
       const result = await repository.markOnboardingComplete('tenant-123');
 
       expect(result.onboardingCompleted).toBe(true);
-      
+
       // Verify findUnique was called
       expect(mockPrisma.tenant.findUnique).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -229,11 +229,15 @@ describe('TenantRepository - Onboarding Methods', () => {
       expect(mockPrisma.tenant.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: 'tenant-123' },
-          data: {
+          data: expect.objectContaining({
             onboardingCompleted: true,
-          },
+          }),
         })
       );
+
+      // Explicitly check that onboardingCompletedAt is NOT in the update data
+      const updateCall = mockPrisma.tenant.update.mock.calls[0];
+      expect(updateCall[0].data).not.toHaveProperty('onboardingCompletedAt');
     });
   });
 });

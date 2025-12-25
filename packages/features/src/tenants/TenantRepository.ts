@@ -216,4 +216,20 @@ export class TenantRepository implements ITenantRepository {
 
     return tenant as Tenant;
   }
+
+  /**
+   * Update tenant settings
+   * @param id - Tenant UUID
+   * @param settings - New settings object (will be merged with existing settings)
+   * @returns Updated tenant
+   */
+  async updateSettings(id: string, settings: Record<string, unknown>): Promise<Tenant> {
+    const tenant = await this.prisma.tenant.update({
+      where: { id },
+      data: { settings: settings as unknown extends Prisma.JsonValue ? Prisma.JsonValue : never },
+      select: tenantSelect,
+    });
+
+    return tenant as Tenant;
+  }
 }

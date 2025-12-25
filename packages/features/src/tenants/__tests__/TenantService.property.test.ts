@@ -32,6 +32,7 @@ describe('Tenant Resolution Property', () => {
     markPhoneVerified: async () => { throw new Error('Not implemented'); },
     updateDepositPreference: async () => { throw new Error('Not implemented'); },
     markOnboardingComplete: async () => { throw new Error('Not implemented'); },
+    updateSettings: async () => { throw new Error('Not implemented'); },
   });
 
   // Arbitrary for generating valid tenant data with logical consistency constraints

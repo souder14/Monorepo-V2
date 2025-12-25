@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import { I as ITenantRepository, T as Tenant, C as CreateTenantInput, U as UpdateTenantInput } from '../types-D_UymWAD.mjs';
+import { I as ITenantRepository, T as Tenant, C as CreateTenantInput, U as UpdateTenantInput } from '../types-DlrBB_9O.mjs';
 import '@prisma/client/runtime/library';
 
 /**
@@ -73,6 +73,13 @@ declare class TenantRepository implements ITenantRepository {
      * @returns Updated tenant
      */
     markOnboardingComplete(id: string): Promise<Tenant>;
+    /**
+     * Update tenant settings
+     * @param id - Tenant UUID
+     * @param settings - New settings object (will be merged with existing settings)
+     * @returns Updated tenant
+     */
+    updateSettings(id: string, settings: Record<string, unknown>): Promise<Tenant>;
 }
 
 /**

@@ -46,6 +46,7 @@ describe('OnboardingService - Session Persistence', () => {
       markPhoneVerified: vi.fn(),
       updateDepositPreference: vi.fn(),
       markOnboardingComplete: vi.fn(),
+      updateSettings: vi.fn(),
     };
 
     mockServiceRepo = {

@@ -147,6 +147,7 @@ const createMockTenantRepository = (tenant: Tenant = createMockTenant()): ITenan
     onboardingCompleted: true,
     onboardingCompletedAt: new Date(),
   })),
+  updateSettings: vi.fn().mockResolvedValue(tenant),
 });
 
 /**

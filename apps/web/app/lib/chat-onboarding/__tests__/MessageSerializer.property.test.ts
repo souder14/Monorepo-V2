@@ -414,11 +414,11 @@ describe('Message Serialization Round-Trip Property', () => {
   it('should handle BigInt in payload during serialization', () => {
     /**
      * Feature: chat-onboarding, Property 27: Message serialization round-trip
-     * BigInt values should be converted to strings with 'n' sentinel during serialization
+     * BigInt values should be converted to strings with '__bigint__' prefix during serialization
      * and restored back to BigInt during deserialization.
      */
     const payload = { bigValue: BigInt('12345678901234567890') };
-    
+
     const message: Message = {
       id: 'test-id',
       sender: 'user',
@@ -431,11 +431,11 @@ describe('Message Serialization Round-Trip Property', () => {
     // Act
     const serialized = MessageSerializer.serialize(message);
 
-    // Assert - serialized form should have 'n' sentinel
+    // Assert - serialized form should have '__bigint__' prefix
     expect(serialized.payload).toBeDefined();
     const parsed = JSON.parse(serialized.payload!);
-    expect(parsed.bigValue).toBe('12345678901234567890n');
-    
+    expect(parsed.bigValue).toBe('__bigint__12345678901234567890');
+
     // Assert - round-trip should restore BigInt
     const deserialized = MessageSerializer.deserialize(serialized);
     expect(typeof (deserialized.payload as any).bigValue).toBe('bigint');

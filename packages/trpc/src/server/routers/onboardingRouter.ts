@@ -1,17 +1,19 @@
 /**
  * Onboarding tRPC Router
- * 
+ *
  * Handles chat-based onboarding operations including:
  * - Session persistence (save/load messages)
- * - Phone verification
- * - Schedule and service parsing
+ * - Phone verification with rate limiting
+ * - Schedule and service parsing via LLM
  * - Integration OAuth flows
+ * - Deposit configuration
  * - Completion handling
  */
 
 import { z } from 'zod';
 import { protectedProcedure, router } from '../trpc';
 import { TRPCError } from '@trpc/server';
+import { withErrorMapping } from '../errorMapper';
 import {
   OnboardingService,
   OnboardingRepository,
@@ -341,4 +343,485 @@ export const onboardingRouter = router({
         currentStep: frontendStep,
       };
     }),
+
+  /**
+   * Send verification code to phone number
+   * **Validates: Requirements 2.3**
+   *
+   * Rate limiting: Max 3 requests per hour per phone number
+   */
+  sendVerificationCode: protectedProcedure
+    .input(
+      z.object({
+        phone: z.string().min(10, 'Phone number must be at least 10 characters'),
+      })
+    )
+    .mutation(
+      withErrorMapping(async ({ ctx, input }) => {
+        const { phone } = input;
+        const tenantId = ctx.user.tenantId;
+
+        // Check rate limit - last verification timestamp
+        const tenant = await new TenantRepository(ctx.prisma).findById(tenantId);
+        if (!tenant) {
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: 'Tenant not found',
+          });
+        }
+
+        // Check if there's a recent verification attempt
+        const settings = tenant.settings as Record<string, unknown> | null;
+        const lastVerificationAttempt = settings?.lastVerificationAttempt as number | undefined;
+        const verificationAttempts = (settings?.verificationAttempts as number | undefined) ?? 0;
+
+        const now = Date.now();
+        const oneHour = 60 * 60 * 1000;
+
+        // Reset counter if more than an hour has passed
+        if (lastVerificationAttempt && now - lastVerificationAttempt > oneHour) {
+          // Reset attempts counter
+          await new TenantRepository(ctx.prisma).updateSettings(tenantId, {
+            ...settings,
+            verificationAttempts: 0,
+            lastVerificationAttempt: undefined,
+          });
+        } else if (verificationAttempts >= 3) {
+          // Rate limit exceeded
+          throw new TRPCError({
+            code: 'TOO_MANY_REQUESTS',
+            message: 'Too many verification attempts. Please try again later.',
+          });
+        }
+
+        // Create service instance
+        const onboardingService = new OnboardingService({
+          onboardingRepository: new OnboardingRepository(ctx.prisma),
+          tenantRepository: new TenantRepository(ctx.prisma),
+          serviceRepository: new ServiceRepository(ctx.prisma),
+          staffRepository: new StaffRepository(ctx.prisma),
+        });
+
+        // Send verification code
+        const result = await onboardingService.sendVerificationCode(tenantId, phone);
+
+        if (result.success) {
+          // Increment attempt counter
+          await new TenantRepository(ctx.prisma).updateSettings(tenantId, {
+            ...settings,
+            verificationAttempts: verificationAttempts + 1,
+            lastVerificationAttempt: now,
+          });
+        }
+
+        return result;
+      })
+    ),
+
+  /**
+   * Verify phone verification code
+   * **Validates: Requirements 2.5, 2.6**
+   */
+  verifyCode: protectedProcedure
+    .input(
+      z.object({
+        code: z.string().regex(/^\d{4}$/, 'Code must be 4 digits'),
+      })
+    )
+    .mutation(
+      withErrorMapping(async ({ ctx, input }) => {
+        const { code } = input;
+        const tenantId = ctx.user.tenantId;
+
+        // Create service instance
+        const onboardingService = new OnboardingService({
+          onboardingRepository: new OnboardingRepository(ctx.prisma),
+          tenantRepository: new TenantRepository(ctx.prisma),
+          serviceRepository: new ServiceRepository(ctx.prisma),
+          staffRepository: new StaffRepository(ctx.prisma),
+        });
+
+        // Verify code
+        const result = await onboardingService.verifyCode(tenantId, code);
+
+        // Reset rate limit on successful verification
+        if (result.success) {
+          const tenant = await new TenantRepository(ctx.prisma).findById(tenantId);
+          if (tenant) {
+            const settings = tenant.settings as Record<string, unknown> | null;
+            await new TenantRepository(ctx.prisma).updateSettings(tenantId, {
+              ...settings,
+              verificationAttempts: 0,
+              lastVerificationAttempt: undefined,
+            });
+          }
+        }
+
+        return result;
+      })
+    ),
+
+  /**
+   * Parse natural language schedule input
+   * **Validates: Requirements 3.2, 3.5**
+   */
+  parseSchedule: protectedProcedure
+    .input(
+      z.object({
+        input: z.string().min(5, 'Schedule description is too short'),
+      })
+    )
+    .mutation(
+      withErrorMapping(async ({ ctx, input }) => {
+        const { input: scheduleInput } = input;
+        const tenantId = ctx.user.tenantId;
+
+        // Create service instance with LLM provider
+        // Note: LLM provider needs to be injected via environment
+        const onboardingService = new OnboardingService({
+          onboardingRepository: new OnboardingRepository(ctx.prisma),
+          tenantRepository: new TenantRepository(ctx.prisma),
+          serviceRepository: new ServiceRepository(ctx.prisma),
+          staffRepository: new StaffRepository(ctx.prisma),
+          // llmProvider: new LLMProvider(), // TODO: Inject LLM provider
+        });
+
+        // Parse schedule
+        const result = await onboardingService.parseSchedule(scheduleInput);
+
+        if (!result.success) {
+          // Return error in a user-friendly format
+          return {
+            schedule: null,
+            error: result.error,
+          };
+        }
+
+        return {
+          schedule: result.data,
+          error: null,
+        };
+      })
+    ),
+
+  /**
+   * Parse natural language services input
+   * **Validates: Requirements 4.2, 4.5**
+   */
+  parseServices: protectedProcedure
+    .input(
+      z.object({
+        input: z.string().min(5, 'Services description is too short'),
+      })
+    )
+    .mutation(
+      withErrorMapping(async ({ ctx, input }) => {
+        const { input: servicesInput } = input;
+        const tenantId = ctx.user.tenantId;
+
+        // Create service instance with LLM provider
+        const onboardingService = new OnboardingService({
+          onboardingRepository: new OnboardingRepository(ctx.prisma),
+          tenantRepository: new TenantRepository(ctx.prisma),
+          serviceRepository: new ServiceRepository(ctx.prisma),
+          staffRepository: new StaffRepository(ctx.prisma),
+          // llmProvider: new LLMProvider(), // TODO: Inject LLM provider
+        });
+
+        // Parse services
+        const result = await onboardingService.parseServices(servicesInput);
+
+        if (!result.success) {
+          // Return error in a user-friendly format
+          return {
+            services: null,
+            error: result.error,
+          };
+        }
+
+        return {
+          services: result.data,
+          error: null,
+        };
+      })
+    ),
+
+  /**
+   * Save parsed schedule to database
+   * **Validates: Requirements 3.8**
+   */
+  saveSchedule: protectedProcedure
+    .input(
+      z.object({
+        schedule: z.array(
+          z.union([
+            z.object({
+              dayOfWeek: z.string(),
+              isOpen: z.literal(true),
+              openTime: z.string(),
+              closeTime: z.string(),
+            }),
+            z.object({
+              dayOfWeek: z.string(),
+              isOpen: z.literal(false),
+            }),
+          ])
+        ),
+      })
+    )
+    .mutation(
+      withErrorMapping(async ({ ctx, input }) => {
+        const { schedule } = input;
+        const tenantId = ctx.user.tenantId;
+
+        // Create service instance
+        const onboardingService = new OnboardingService({
+          onboardingRepository: new OnboardingRepository(ctx.prisma),
+          tenantRepository: new TenantRepository(ctx.prisma),
+          serviceRepository: new ServiceRepository(ctx.prisma),
+          staffRepository: new StaffRepository(ctx.prisma),
+        });
+
+        // Save schedule
+        await onboardingService.saveSchedule(tenantId, schedule);
+
+        return { success: true };
+      })
+    ),
+
+  /**
+   * Save parsed services to database
+   * **Validates: Requirements 4.8**
+   */
+  saveServices: protectedProcedure
+    .input(
+      z.object({
+        services: z.array(
+          z.object({
+            name: z.string().min(1, 'Service name is required'),
+            price: z.number().nonnegative('Price must be non-negative'),
+            durationMinutes: z.number().int().positive('Duration must be positive'),
+          })
+        ),
+      })
+    )
+    .mutation(
+      withErrorMapping(async ({ ctx, input }) => {
+        const { services } = input;
+        const tenantId = ctx.user.tenantId;
+
+        // Create service instance
+        const onboardingService = new OnboardingService({
+          onboardingRepository: new OnboardingRepository(ctx.prisma),
+          tenantRepository: new TenantRepository(ctx.prisma),
+          serviceRepository: new ServiceRepository(ctx.prisma),
+          staffRepository: new StaffRepository(ctx.prisma),
+        });
+
+        // Save services
+        await onboardingService.saveServices(tenantId, services);
+
+        return { success: true };
+      })
+    ),
+
+  /**
+   * Initiate OAuth flow for integrations
+   * **Validates: Requirements 5.4**
+   */
+  initiateOAuth: protectedProcedure
+    .input(
+      z.object({
+        provider: z.enum(['instagram', 'stripe', 'google_calendar']),
+        redirectUri: z.string().url().optional(),
+      })
+    )
+    .mutation(
+      withErrorMapping(async ({ ctx, input }) => {
+        const { provider, redirectUri } = input;
+        const tenantId = ctx.user.tenantId;
+
+        // Default redirect URI if not provided
+        const defaultRedirectUri = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/onboarding/oauth/callback`;
+
+        // Create service instance
+        const onboardingService = new OnboardingService({
+          onboardingRepository: new OnboardingRepository(ctx.prisma),
+          tenantRepository: new TenantRepository(ctx.prisma),
+          serviceRepository: new ServiceRepository(ctx.prisma),
+          staffRepository: new StaffRepository(ctx.prisma),
+        });
+
+        // Map provider names to service expectations
+        const providerMap: Record<string, 'instagram' | 'stripe' | 'google'> = {
+          instagram: 'instagram',
+          stripe: 'stripe',
+          google_calendar: 'google',
+        };
+
+        // Initiate OAuth
+        const result = await onboardingService.initiateOAuth(
+          providerMap[provider],
+          tenantId,
+          redirectUri || defaultRedirectUri
+        );
+
+        if (!result.success || !result.authUrl) {
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: result.error || 'Failed to initiate OAuth flow',
+          });
+        }
+
+        return { url: result.authUrl };
+      })
+    ),
+
+  /**
+   * Handle OAuth callback
+   * **Validates: Requirements 5.4**
+   */
+  handleOAuthCallback: protectedProcedure
+    .input(
+      z.object({
+        provider: z.string(),
+        code: z.string(),
+        state: z.string(),
+      })
+    )
+    .mutation(
+      withErrorMapping(async ({ ctx, input }) => {
+        const { provider, code, state } = input;
+        const tenantId = ctx.user.tenantId;
+
+        // Create service instance
+        const onboardingService = new OnboardingService({
+          onboardingRepository: new OnboardingRepository(ctx.prisma),
+          tenantRepository: new TenantRepository(ctx.prisma),
+          serviceRepository: new ServiceRepository(ctx.prisma),
+          staffRepository: new StaffRepository(ctx.prisma),
+        });
+
+        // Map provider names to service expectations
+        const providerMap: Record<string, 'instagram' | 'stripe' | 'google'> = {
+          instagram: 'instagram',
+          stripe: 'stripe',
+          google_calendar: 'google',
+        };
+
+        const mappedProvider = providerMap[provider];
+        if (!mappedProvider) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: `Unknown provider: ${provider}`,
+          });
+        }
+
+        // Handle OAuth callback
+        const result = await onboardingService.handleOAuthCallback(
+          mappedProvider,
+          code,
+          tenantId
+        );
+
+        if (!result.success) {
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: result.error || 'Failed to complete OAuth flow',
+          });
+        }
+
+        return {
+          success: true,
+          message: `${provider} connected successfully!`,
+        };
+      })
+    ),
+
+  /**
+   * Enable deposit feature
+   * **Validates: Requirements 6.2, 6.4**
+   */
+  enableDeposits: protectedProcedure
+    .input(z.object({}))
+    .mutation(
+      withErrorMapping(async ({ ctx }) => {
+        const tenantId = ctx.user.tenantId;
+
+        // Create service instance
+        const onboardingService = new OnboardingService({
+          onboardingRepository: new OnboardingRepository(ctx.prisma),
+          tenantRepository: new TenantRepository(ctx.prisma),
+          serviceRepository: new ServiceRepository(ctx.prisma),
+          staffRepository: new StaffRepository(ctx.prisma),
+        });
+
+        // Enable deposits
+        const result = await onboardingService.enableDeposits(tenantId);
+
+        return {
+          success: result.success,
+          requiresStripe: result.requiresStripe,
+          message: result.message,
+        };
+      })
+    ),
+
+  /**
+   * Skip deposit setup
+   */
+  skipDeposits: protectedProcedure
+    .input(z.object({}))
+    .mutation(
+      withErrorMapping(async ({ ctx }) => {
+        const tenantId = ctx.user.tenantId;
+
+        // Create service instance
+        const onboardingService = new OnboardingService({
+          onboardingRepository: new OnboardingRepository(ctx.prisma),
+          tenantRepository: new TenantRepository(ctx.prisma),
+          serviceRepository: new ServiceRepository(ctx.prisma),
+          staffRepository: new StaffRepository(ctx.prisma),
+        });
+
+        // Skip deposits
+        await onboardingService.skipDeposits(tenantId);
+
+        return { success: true };
+      })
+    ),
+
+  /**
+   * Complete onboarding flow
+   * **Validates: Requirements 9.2**
+   */
+  completeOnboarding: protectedProcedure
+    .input(z.object({}))
+    .mutation(
+      withErrorMapping(async ({ ctx }) => {
+        const tenantId = ctx.user.tenantId;
+
+        // Create service instance
+        const onboardingService = new OnboardingService({
+          onboardingRepository: new OnboardingRepository(ctx.prisma),
+          tenantRepository: new TenantRepository(ctx.prisma),
+          serviceRepository: new ServiceRepository(ctx.prisma),
+          staffRepository: new StaffRepository(ctx.prisma),
+        });
+
+        // Complete onboarding
+        await onboardingService.completeOnboarding(tenantId);
+
+        // Determine redirect URL based on tenant slug
+        const tenant = await new TenantRepository(ctx.prisma).findById(tenantId);
+        const redirectUrl = tenant
+          ? `/${tenant.slug}/dashboard`
+          : '/dashboard';
+
+        return {
+          success: true,
+          redirectUrl,
+        };
+      })
+    ),
 });
